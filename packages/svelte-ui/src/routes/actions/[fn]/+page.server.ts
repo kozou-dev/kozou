@@ -11,12 +11,12 @@ import { zod4 } from 'sveltekit-superforms/adapters';
 
 import type { FunctionContext } from '@kozou/core';
 
-import { buildActionForm } from '$lib/form/action-form.js';
-import { buildMutationPayload } from '$lib/form/mutation-payload.js';
-import { zodFromTable } from '$lib/form/zod-from-table.js';
-import { getAdapter } from '$lib/server/adapter.js';
-import { readActionFormSubmission } from '$lib/server/composite-form.js';
-import { loadInitialRelationOptions } from '$lib/server/relation-options.js';
+import { buildActionForm } from '#lib/form/action-form.js';
+import { buildMutationPayload } from '#lib/form/mutation-payload.js';
+import { zodFromTable } from '#lib/form/zod-from-table.js';
+import { getAdapter } from '#lib/server/adapter.js';
+import { readActionFormSubmission } from '#lib/server/composite-form.js';
+import { loadInitialRelationOptions } from '#lib/server/relation-options.js';
 
 import type { Actions, PageServerLoad } from './$types';
 

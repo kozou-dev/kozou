@@ -84,6 +84,102 @@ jobs:
       - name: Test (--if-present; skipped for skeleton packages)
         run: pnpm -r --if-present test
 
+  node-floor:
+    name: Node floor (packed tarballs)
+    runs-on: ubuntu-latest
+    # The rest of CI runs on .nvmrc (Node 24), so nothing else notices when
+    # a runtime dependency starts to need a newer Node than `kozou` and
+    # `@kozou/svelte-ui` declare in `engines.node`. This job builds on
+    # Node 24 as release.yml does, then installs only the packed tarballs
+    # on the declared floor and starts the published entry points.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node (with pnpm cache)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build workspace packages
+        run: pnpm -r run build
+
+      - name: Resolve the declared floor; check the bundled SvelteKit accepts it
+        id: floor
+        # @sveltejs/kit is a devDependency: its runtime is bundled into
+        # @kozou/svelte-ui's build/, so a consumer's npm never reads kit's
+        # own `engines`. Compare it here with the floor we declare. semver
+        # comes from the npm that setup-node installed.
+        run: |
+          node --input-type=module -e "
+          import { appendFileSync, readFileSync } from 'node:fs';
+          import { execSync } from 'node:child_process';
+          import { createRequire } from 'node:module';
+          const require = createRequire(import.meta.url);
+          const semver = require(execSync('npm root -g', { encoding: 'utf8' }).trim() + '/npm/node_modules/semver');
+          const read = (p) => JSON.parse(readFileSync(p, 'utf8'));
+          const declared = ['packages/kozou/package.json', 'packages/svelte-ui/package.json'].map((p) => read(p).engines.node);
+          if (new Set(declared).size !== 1) throw new Error('kozou and @kozou/svelte-ui declare different engines.node: ' + declared.join(' vs '));
+          const floor = semver.minVersion(declared[0]).version;
+          const kit = read('packages/svelte-ui/node_modules/@sveltejs/kit/package.json');
+          console.log('declared floor', floor, '| @sveltejs/kit', kit.version, 'engines.node', kit.engines.node);
+          if (!semver.satisfies(floor, kit.engines.node)) throw new Error('@sveltejs/kit ' + kit.version + ' requires node ' + kit.engines.node + ', above the declared floor ' + floor);
+          appendFileSync(process.env.GITHUB_OUTPUT, 'version=' + floor + '\n');
+          "
+
+      - name: Pack tarballs (pnpm pack, as release.yml does)
+        # `pnpm pack` rewrites `workspace:*` to real versions; `npm pack`
+        # would leave them literal and the tarballs uninstallable.
+        run: |
+          mkdir -p "$RUNNER_TEMP/tarballs"
+          for d in core introspect mcp kozou svelte-ui ui-core api codegen; do
+            (cd "packages/$d" && pnpm pack --pack-destination "$RUNNER_TEMP/tarballs")
+          done
+
+      - name: Setup Node ${{ steps.floor.outputs.version }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ steps.floor.outputs.version }}
+
+      - name: Install only the tarballs with engine-strict
+        run: |
+          node --version
+          mkdir -p "$RUNNER_TEMP/consumer"
+          cd "$RUNNER_TEMP/consumer"
+          npm init -y > /dev/null
+          npm install --engine-strict --no-audit --no-fund "$RUNNER_TEMP"/tarballs/*.tgz
+          # The published 1.21.2 carries no `engines`; finding ours proves
+          # the install used the tarballs built here, not the registry.
+          node -e "for (const p of ['kozou', '@kozou/svelte-ui']) { const e = require(p + '/package.json').engines; if (!e || !e.node) { console.error(p + ' was not installed from the packed tarball'); process.exit(1); } }"
+
+      - name: Start the CLI, the handler, and the Admin UI server
+        # `kozou dev` does not import the handler; it starts build/index.js
+        # in a child process, so start that entry point too and fetch a
+        # static asset from it. A runtime import missing from
+        # `dependencies` fails here, since only the tarballs are installed.
+        working-directory: ${{ runner.temp }}/consumer
+        run: |
+          npx --no-install kozou --help
+          npx --no-install create-kozou --help
+          node --input-type=module -e "await import('@kozou/svelte-ui/handler'); console.log('handler loaded')"
+          PORT=3999 HOST=127.0.0.1 node node_modules/@kozou/svelte-ui/build/index.js > server.log 2>&1 &
+          SERVER_PID=$!
+          for i in $(seq 1 30); do
+            if curl -fsS -o /dev/null http://127.0.0.1:3999/_app/version.json; then break; fi
+            sleep 1
+          done
+          status=0
+          curl -fsS http://127.0.0.1:3999/_app/version.json || status=$?
+          kill "$SERVER_PID" || true
+          cat server.log
+          exit "$status"
+
   e2e:
     name: Playwright E2E (svelte-ui)
     runs-on: ubuntu-latest

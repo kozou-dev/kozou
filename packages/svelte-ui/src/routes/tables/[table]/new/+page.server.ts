@@ -9,20 +9,20 @@ import { zod4 } from 'sveltekit-superforms/adapters';
 
 import type { TableContext } from '@kozou/core';
 
-import { buildMutationPayload } from '$lib/form/mutation-payload.js';
+import { buildMutationPayload } from '#lib/form/mutation-payload.js';
 import {
   demoteUnpickableRelations,
   promoteCompositeMemberWidgets,
   relationFieldConfigs,
-} from '$lib/form/relation-field-config.js';
-import { applyPrivilegeReadonly } from '$lib/form/privilege-readonly.js';
-import { dbCanSupplyColumn } from '$lib/form/zod-from-column.js';
-import { zodFromTable } from '$lib/form/zod-from-table.js';
+} from '#lib/form/relation-field-config.js';
+import { applyPrivilegeReadonly } from '#lib/form/privilege-readonly.js';
+import { dbCanSupplyColumn } from '#lib/form/zod-from-column.js';
+import { zodFromTable } from '#lib/form/zod-from-table.js';
 import { rowIdSegment } from '@kozou/ui-core';
-import { adapterErrorToFailure } from '$lib/server/adapter-error.js';
-import { getAdapter } from '$lib/server/adapter.js';
-import { readFormWithCompositePicks } from '$lib/server/composite-form.js';
-import { loadInitialRelationOptions } from '$lib/server/relation-options.js';
+import { adapterErrorToFailure } from '#lib/server/adapter-error.js';
+import { getAdapter } from '#lib/server/adapter.js';
+import { readFormWithCompositePicks } from '#lib/server/composite-form.js';
+import { loadInitialRelationOptions } from '#lib/server/relation-options.js';
 
 import type { Actions, PageServerLoad } from './$types';
 

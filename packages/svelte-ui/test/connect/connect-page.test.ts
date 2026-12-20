@@ -120,7 +120,7 @@ describe('connect page load', () => {
 
 describe('the connect template states no posture of its own', () => {
   // The defect this replaced was a hardcoded "no authentication" sentence in
-  // the template, which no unit test could see. With the wording in $lib the
+  // the template, which no unit test could see. With the wording in src/lib the
   // template must bind it — and must not grow a claim of its own again.
   const template = () => readFileSync(TEMPLATE_PATH, 'utf8');
 

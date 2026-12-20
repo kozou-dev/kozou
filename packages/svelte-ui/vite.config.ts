@@ -1,9 +1,24 @@
-import tailwindcss from '@tailwindcss/vite';
+import adapter from '@sveltejs/adapter-node';
 import { sveltekit } from '@sveltejs/kit/vite';
+import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
+import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
-  plugins: [tailwindcss(), sveltekit()],
+  plugins: [
+    tailwindcss(),
+    sveltekit({
+      adapter: adapter(),
+      preprocess: vitePreprocess(),
+      // `paths.origin` is deliberately left unset. This package is built once
+      // in CI and shipped as `build/` (npm and the container image), so the
+      // public origin of each deployment is unknown at build time. When it is
+      // unset, adapter-node reads the `ORIGIN` environment variable at runtime
+      // (`kozou dev` passes ORIGIN -> KOZOU_ORIGIN -> http://localhost:<ui port>).
+      // Setting it here would bake one value into every install and make
+      // adapter-node ignore the user's `ORIGIN` with only a warning.
+    }),
+  ],
   test: {
     environment: 'jsdom',
     include: ['test/**/*.{test,spec}.ts'],

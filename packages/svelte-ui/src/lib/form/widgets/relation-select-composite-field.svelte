@@ -5,9 +5,9 @@
     COMPOSITE_CLEAR_VALUE,
     compositeParamName,
     isPickableOption,
-  } from '$lib/form/relation-field-config.js';
-  import { fetchRelationOptions } from '$lib/form/relation-options-client.js';
-  import { createRelationSearch } from '$lib/form/relation-search.js';
+  } from '#lib/form/relation-field-config.js';
+  import { fetchRelationOptions } from '#lib/form/relation-options-client.js';
+  import { createRelationSearch } from '#lib/form/relation-search.js';
   import { encodeResourceId } from '@kozou/ui-core';
 
   // One picker for a composite (multi-column) foreign key: a single select

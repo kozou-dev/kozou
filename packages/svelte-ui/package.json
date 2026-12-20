@@ -23,9 +23,15 @@
     },
     "./package.json": "./package.json"
   },
+  "imports": {
+    "#lib/*": "./src/lib/*"
+  },
   "files": [
     "build"
   ],
+  "engines": {
+    "node": ">=22.17"
+  },
   "publishConfig": {
     "access": "public",
     "provenance": true
@@ -52,8 +58,8 @@
   "devDependencies": {
     "@kozou/api": "workspace:*",
     "@playwright/test": "^1.66.0",
-    "@sveltejs/adapter-node": "^5.5.8",
-    "@sveltejs/kit": "^2.70.4",
+    "@sveltejs/adapter-node": "^6.0.7",
+    "@sveltejs/kit": "^3.5.3",
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@tailwindcss/vite": "^4.3.5",
     "@testcontainers/postgresql": "^12.2.1",

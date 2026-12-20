@@ -19,8 +19,8 @@ import {
   parseResourceId,
   resolveFkLabels,
 } from '@kozou/ui-core';
-import { adapterErrorToFailure } from '$lib/server/adapter-error.js';
-import { getAdapter } from '$lib/server/adapter.js';
+import { adapterErrorToFailure } from '#lib/server/adapter-error.js';
+import { getAdapter } from '#lib/server/adapter.js';
 
 import type { Actions, PageServerLoad } from './$types';
 

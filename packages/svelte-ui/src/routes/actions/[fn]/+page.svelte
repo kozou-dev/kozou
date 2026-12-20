@@ -2,8 +2,8 @@
   import type { Writable } from 'svelte/store';
   import { superForm } from 'sveltekit-superforms';
 
-  import RelationSelectField from '$lib/form/widgets/relation-select-field.svelte';
-  import { resolveWidget } from '$lib/form/widget-registry.js';
+  import RelationSelectField from '#lib/form/widgets/relation-select-field.svelte';
+  import { resolveWidget } from '#lib/form/widget-registry.js';
 
   // `form` is the latest action result (SvelteKit injects it; superForm's
   // applyAction keeps it in sync on the enhanced path too).

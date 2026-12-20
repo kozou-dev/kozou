@@ -2,10 +2,10 @@
   import type { Writable } from 'svelte/store';
   import { superForm } from 'sveltekit-superforms';
 
-  import type { RelationFieldConfig } from '$lib/form/relation-field-config.js';
-  import RelationSelectCompositeField from '$lib/form/widgets/relation-select-composite-field.svelte';
-  import RelationSelectField from '$lib/form/widgets/relation-select-field.svelte';
-  import { resolveWidget } from '$lib/form/widget-registry.js';
+  import type { RelationFieldConfig } from '#lib/form/relation-field-config.js';
+  import RelationSelectCompositeField from '#lib/form/widgets/relation-select-composite-field.svelte';
+  import RelationSelectField from '#lib/form/widgets/relation-select-field.svelte';
+  import { resolveWidget } from '#lib/form/widget-registry.js';
 
   let { data } = $props();
 
