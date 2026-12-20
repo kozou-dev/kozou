@@ -3,7 +3,7 @@
 // CLI that printed the message alone told the operator that something was wrong
 // and nothing about what.
 
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -348,6 +348,128 @@ describe('the CLI entry point, run as a process', () => {
       expect(run.status).toBe(1);
       expect(run.stderr).toContain('server.mcp.http.allowedHosts[0] is not usable');
       expect(run.stderr + run.stdout).not.toContain('s3cr3t-pw');
+    });
+  });
+
+  // Issues #306 and #307, run the way the issues report them: `kozou mcp
+  // --http`, from a config file and from the environment variable that feeds
+  // the same value. The #307 refusal ends the process. The #306 warning does
+  // not, so that run is stopped once the server reports it is listening — every
+  // startup line has been written by then.
+  describe('a credential in a value printed at startup (`kozou mcp --http`)', () => {
+    const DB = ['database:', '  url: postgres://u:p@db:5432/app'];
+    const JWT_SECRET = 'cli-error-test-secret-0123456789abcdef';
+    const LISTENING = 'MCP HTTP listening on';
+
+    async function runMcpHttp(
+      config: string,
+      extraEnv: NodeJS.ProcessEnv = {},
+    ): Promise<{ listening: boolean; status: number | null; output: string }> {
+      const child = spawn(
+        process.execPath,
+        ['--import', 'tsx', CLI, 'mcp', '--http', '--port', '0', '--config', config],
+        {
+          cwd: fileURLToPath(new URL('..', import.meta.url)),
+          env: { ...process.env, DATABASE_URL: '', ...extraEnv },
+        },
+      );
+      let output = '';
+      let closed = false;
+      child.stdout.on('data', (chunk: Buffer) => (output += chunk.toString('utf8')));
+      child.stderr.on('data', (chunk: Buffer) => (output += chunk.toString('utf8')));
+      // `close`, not `exit`: it fires once both streams are drained, so a
+      // refusal's last line is in `output` when the status is read.
+      const status = new Promise<number | null>((resolve) =>
+        child.once('close', (code) => {
+          closed = true;
+          resolve(code);
+        }),
+      );
+      const deadline = Date.now() + 20_000;
+      while (!output.includes(LISTENING) && !closed) {
+        if (Date.now() > deadline) {
+          child.kill('SIGKILL');
+          throw new Error(`kozou mcp --http neither listened nor exited:\n${output}`);
+        }
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      const listening = output.includes(LISTENING);
+      if (!closed) child.kill('SIGTERM');
+      return { listening, status: await status, output };
+    }
+
+    const httpConfig = (lines: string[]): Promise<string> =>
+      writeConfig([...DB, 'server:', '  mcp:', '    http:', ...lines]);
+    const oauthConfig = (jwt: string[]): Promise<string> =>
+      httpConfig([
+        '      auth:',
+        '        resource: https://mcp.example.com/mcp',
+        '        authorizationServers:',
+        '          - https://as.example.com',
+        ...(jwt.length === 0 ? [] : ['        jwt:', ...jwt.map((line) => `          ${line}`)]),
+      ]);
+
+    // Issue #307: a token can sit in the path, as in `https://host/<token>/mcp`.
+    it('refuses an advertisedUrl whose path carries a token without printing it, exit 1', async () => {
+      const run = await runMcpHttp(
+        await httpConfig(['      advertisedUrl: "https://mcp.example.com/mcp/s3cr3t-path"']),
+      );
+      expect(run.status).toBe(1);
+      expect(run.output).toContain('advertisedUrl must have the path /mcp exactly');
+      expect(run.output).not.toContain('s3cr3t-path');
+    });
+
+    it('refuses one from KOZOU_MCP_HTTP_ADVERTISED_URL without printing it, exit 1', async () => {
+      const run = await runMcpHttp(await writeConfig(DB), {
+        KOZOU_MCP_HTTP_ADVERTISED_URL: 'https://tunnel.example.com/s3cr3t-path/mcp',
+      });
+      expect(run.status).toBe(1);
+      expect(run.output).toContain('advertisedUrl must have the path /mcp exactly');
+      expect(run.output).not.toContain('s3cr3t-path');
+    });
+
+    // Issue #306: the server starts, and the warning that it accepts an issuer
+    // it does not advertise is printed on every start.
+    it('starts with auth.jwt.issuer carrying userinfo, a query and a fragment, and prints none of them', async () => {
+      const run = await runMcpHttp(
+        await oauthConfig([
+          `secret: ${JWT_SECRET}`,
+          'issuer: "https://u:s3cr3t-pw@as.example.com/?token=s3cr3t-query#frag=s3cr3t-fragment"',
+        ]),
+      );
+      expect(run.listening).toBe(true);
+      expect(run.output).toContain(
+        'auth.jwt.issuer names an issuer that auth.authorizationServers does not advertise',
+      );
+      for (const secret of ['s3cr3t-pw', 's3cr3t-query', 's3cr3t-fragment']) {
+        expect(run.output).not.toContain(secret);
+      }
+    });
+
+    it('starts with KOZOU_JWT_ISSUER, inherited by the MCP surface, and does not print it', async () => {
+      const run = await runMcpHttp(await oauthConfig([]), {
+        KOZOU_JWT_SECRET: JWT_SECRET,
+        KOZOU_JWT_ISSUER: 'https://as.example.com/?api_key=s3cr3t-key',
+      });
+      expect(run.listening).toBe(true);
+      expect(run.output).toContain(
+        'auth.jwt.issuer names an issuer that auth.authorizationServers does not advertise',
+      );
+      expect(run.output).not.toContain('s3cr3t-key');
+    });
+
+    it('starts with an extra auth.jwt.audience entry and does not print it', async () => {
+      const run = await runMcpHttp(
+        await oauthConfig([
+          `secret: ${JWT_SECRET}`,
+          'audience:',
+          '  - https://mcp.example.com/mcp',
+          '  - "https://other.example.com/?k=s3cr3t-aud"',
+        ]),
+      );
+      expect(run.listening).toBe(true);
+      expect(run.output).toContain('auth.jwt.audience[1] names an audience');
+      expect(run.output).not.toContain('s3cr3t-aud');
     });
   });
 

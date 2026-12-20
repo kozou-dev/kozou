@@ -544,10 +544,11 @@ server:
     expect(message, 'the refusal describes a suffix rule the check does not apply').not.toMatch(
       /ends? (in|with)|ending (in|with)/i,
     );
-    // The message quotes the refused path back, and that echo is a sub-path —
-    // so asserting the shape against the whole message would be satisfied by
-    // the input rather than by the message naming the case. Drop the echo and
-    // assert against what the message says on its own.
+    // The message used to quote the refused path back (it no longer does,
+    // issue #307), and that echo is a sub-path — so were it to return, asserting
+    // the shape against the whole message would be satisfied by the input rather
+    // than by the message naming the case. Drop any echo and assert against what
+    // the message says on its own.
     const withoutEcho = message.split(new URL(bad).pathname).join(' … ');
     // The two cases where a suffix reading and the real predicate diverge, so
     // these are what the operator has to be told outright. Matched by shape,
@@ -608,6 +609,26 @@ server:
       const messages = thrown.issues.map((i) => i.message).join('\n');
       expect(messages).toContain('server.mcp.http.advertisedUrl must not carry a query or fragment');
       expect(messages).not.toContain(secret);
+    }
+  });
+
+  it('does not quote an advertised URL it refuses for its path (issue #307)', async () => {
+    // A token can sit in the path, as in `https://host/<token>/mcp`, and no
+    // check that runs before this one looks there.
+    for (const bad of [
+      'https://mcp.example.com/mcp/s3cr3t-path',
+      'https://tunnel.example.com/s3cr3t-path/mcp',
+    ]) {
+      const thrown = await captureConfigError({
+        skipFile: true,
+        env: {
+          DATABASE_URL: 'postgres://u:p@localhost:5432/x',
+          KOZOU_MCP_HTTP_ADVERTISED_URL: bad,
+        },
+      });
+      const messages = thrown.issues.map((i) => i.message).join('\n');
+      expect(messages, bad).toContain('server.mcp.http.advertisedUrl must have the path /mcp exactly');
+      expect(messages, bad).not.toContain('s3cr3t-path');
     }
   });
 

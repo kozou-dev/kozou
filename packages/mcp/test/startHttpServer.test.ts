@@ -299,8 +299,13 @@ describe('startHttpServer OAuth advertise-vs-verify startup warning', () => {
     expect(out).toContain(
       'WARNING: the token issuer/audience this server accepts is not the one it',
     );
-    // Both values, so an operator does not have to re-read the config.
-    expect(out).toContain('http://127.0.0.1:9999/realms/other');
+    // The advertised value is quoted, so the operator sees which server
+    // clients are sent to. The accepted one is named by its config key instead
+    // (issue #306): nothing checks it for a credential before it is printed.
+    expect(out).toContain(
+      'auth.jwt.issuer names an issuer that auth.authorizationServers does not advertise',
+    );
+    expect(out).not.toContain('http://127.0.0.1:9999/realms/other');
     expect(out).toContain(AUTHORIZATION_SERVER);
     // The closing instruction is the actionable half of the block; without it
     // the operator is told there is a problem and nothing else. It must not
@@ -332,7 +337,7 @@ describe('startHttpServer OAuth advertise-vs-verify startup warning', () => {
       issuer: [AUTHORIZATION_SERVER, 'http://127.0.0.1:9999/realms/other'],
     });
     expect(out).toContain('WARNING: the token issuer/audience');
-    expect(out).toContain('http://127.0.0.1:9999/realms/other');
+    expect(out).toContain('auth.jwt.issuer[1] names an issuer');
   });
 
   it('prints the documented audience escape hatch as a NOTE, with no warning', async () => {
@@ -344,7 +349,10 @@ describe('startHttpServer OAuth advertise-vs-verify startup warning', () => {
     // Both header lines: the second one carries the reassurance that this is
     // a supported shape, which is the reason it is a NOTE at all.
     expect(out).toContain('advertises — the supported shape when an IdP cannot mint that URI');
-    expect(out).toContain('rest-client-id');
+    // The advertised resource is quoted; the configured audience is not (issue
+    // #306), since nothing checks it for a credential before it is printed.
+    expect(out).toContain('auth.jwt.audience does not name the advertised auth.resource');
+    expect(out).not.toContain('rest-client-id');
     expect(out).toContain(RESOURCE);
     expect(out).not.toContain('WARNING: the token issuer/audience');
   });
@@ -967,7 +975,33 @@ describe('startHttpServer advertisedUrl startup refusals', () => {
         mcpPath: '/custom',
         advertisedUrl: 'https://mcp.example.com/mcp',
       }),
-    ).rejects.toThrow('advertisedUrl must have the path /custom exactly (got "/mcp")');
+    ).rejects.toThrow('advertisedUrl must have the path /custom exactly');
+  });
+
+  // Issue #307. A token can sit in the path, as in `https://host/<token>/mcp`,
+  // and the refusal reaches the startup log, so it must not quote the path. The
+  // last case carries userinfo too: the path is checked first here, so the
+  // userinfo refusal is not what keeps the path out.
+  it.each([
+    ['a token after the path', 'https://mcp.example.com/mcp/s3cr3t-path', undefined],
+    ['a token on a custom mcpPath', 'https://mcp.example.com/s3cr3t-path', '/agent'],
+    ['userinfo and a token in the path', 'https://u:s3cr3t-pw@mcp.example.com/s3cr3t-path', undefined],
+  ])('refuses an advertisedUrl with %s without quoting it', async (_label, advertisedUrl, mcpPath) => {
+    const message = await startHttpServer(cache(), {
+      port: 0,
+      host: '127.0.0.1',
+      advertisedUrl,
+      ...(mcpPath === undefined ? {} : { mcpPath }),
+    }).then(
+      async (handle) => {
+        await handle.close();
+        return 'started';
+      },
+      (err: unknown) => (err as Error).message,
+    );
+    expect(message).toContain(`advertisedUrl must have the path ${mcpPath ?? '/mcp'} exactly`);
+    expect(message).not.toContain('s3cr3t-path');
+    expect(message).not.toContain('s3cr3t-pw');
   });
 
   it('refuses a non-http(s) advertisedUrl', async () => {

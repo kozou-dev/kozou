@@ -380,8 +380,8 @@ describe('resolveMcpHttpAuth', () => {
     // Full sentences, consequence clause included: the whole feature is what
     // these say, and a swap of the two consequences is the easiest wrong edit.
     expect(divergences).toEqual([
-      `auth.jwt.issuer accepts "${OTHER_AS}", which auth.authorizationServers does not advertise: ` +
-        `a token from an issuer this server never told its clients about is honoured.`,
+      'auth.jwt.issuer names an issuer that auth.authorizationServers does not advertise: ' +
+        'a token from an issuer this server never told its clients about is honoured.',
       `auth.authorizationServers advertises "${ISSUERS[0]}", which auth.jwt.issuer does not ` +
         `accept: a token whose "iss" is exactly that is rejected. If that server mints a ` +
         `different spelling — a trailing slash is the usual one — advertise the form it issues.`,
@@ -394,7 +394,7 @@ describe('resolveMcpHttpAuth', () => {
   it('reports one bullet per mismatched value, in whichever direction it falls', () => {
     // Accepts everything advertised, plus one nobody was told about.
     expect(signals({ secret: SECRET, issuer: [ISSUERS[0], OTHER_AS] }).divergences).toEqual([
-      expect.stringContaining(`auth.jwt.issuer accepts "${OTHER_AS}"`),
+      expect.stringContaining('auth.jwt.issuer[1] names an issuer'),
     ]);
     // Advertises two, accepts one: a client sent to the other is refused. Two
     // unaccepted entries produce two bullets — no "that server(s)" agreement
@@ -462,7 +462,7 @@ describe('resolveMcpHttpAuth', () => {
       signals({ secret: SECRET, issuer: OTHER_AS }, { authorizationServers: [...ISSUERS, ...ISSUERS] })
         .divergences,
     ).toEqual([
-      expect.stringContaining(`auth.jwt.issuer accepts "${OTHER_AS}"`),
+      expect.stringContaining('auth.jwt.issuer names an issuer'),
       expect.stringContaining(`auth.authorizationServers advertises "${ISSUERS[0]}"`),
     ]);
     expect(
@@ -479,10 +479,11 @@ describe('resolveMcpHttpAuth', () => {
     const { divergences, notes } = signals({ secret: SECRET, audience: 'kozou-rest-client-id' });
     expect(divergences).toEqual([]);
     expect(notes).toEqual([
-      `auth.jwt.audience expects "kozou-rest-client-id", not the advertised auth.resource ` +
-        `"${RESOURCE}": a token carrying any of those audiences is accepted, which is what the ` +
-        `setting is for. A token whose only audience is the advertised resource is rejected; one ` +
-        `carrying both passes, because the two lists are intersected rather than compared whole.`,
+      `auth.jwt.audience does not name the advertised auth.resource "${RESOURCE}": a token ` +
+        `carrying any audience it does name is accepted, which is what the setting is for. A ` +
+        `token whose only audience is the advertised resource is rejected; one that also carries ` +
+        `a named audience passes, because the two lists are intersected rather than compared ` +
+        `whole.`,
     ]);
   });
 
@@ -493,9 +494,8 @@ describe('resolveMcpHttpAuth', () => {
     // URI. A note that mentions only the both-audiences token reads as "your
     // IdP must mint both", which is the opposite of why the option was set.
     const [note] = signals({ secret: SECRET, audience: ['a', 'b'] }).notes;
-    expect(note).toContain('a token carrying any of those audiences is accepted');
+    expect(note).toContain('a token carrying any audience it does name is accepted');
     // ...and it must not be phrased as "both", which is wrong for two values.
-    expect(note).toContain('"a", "b"');
     expect(note).not.toMatch(/carrying both is accepted/);
   });
 
@@ -509,11 +509,49 @@ describe('resolveMcpHttpAuth', () => {
       audience: [RESOURCE, 'https://legacy.example.com/mcp'],
     });
     expect(divergences).toEqual([
-      `auth.jwt.audience accepts "https://legacy.example.com/mcp" as well as the advertised ` +
-        `auth.resource: a token minted for "https://legacy.example.com/mcp" is honoured here, ` +
-        `so this endpoint answers for a resource it does not advertise.`,
+      'auth.jwt.audience[1] names an audience accepted as well as the advertised auth.resource: ' +
+        'a token minted for it is honoured here, so this endpoint answers for a resource it ' +
+        'does not advertise.',
     ]);
     expect(notes).toEqual([]);
+  });
+
+  // Issue #306. Neither jwt.issuer nor jwt.audience is checked for userinfo, a
+  // query or a fragment, and these lines are printed on every start, so a
+  // credential carried in either value would reach the startup log each time.
+  // Each value is named by its position instead.
+  describe('a credential in jwt.issuer or jwt.audience', () => {
+    const SECRETS = ['s3cr3t-pw', 's3cr3t-query', 's3cr3t-fragment'];
+    const CARRIER = 'https://u:s3cr3t-pw@as.example.com/?token=s3cr3t-query#frag=s3cr3t-fragment';
+    const printed = (out: { divergences: string[]; notes: string[] }): string =>
+      [...out.divergences, ...out.notes].join('\n');
+
+    it.each([
+      ['jwt.issuer', { issuer: CARRIER }, 'auth.jwt.issuer names an issuer'],
+      ['an entry of jwt.issuer', { issuer: [ISSUERS[0], CARRIER] }, 'auth.jwt.issuer[1] names an issuer'],
+      ['an extra jwt.audience entry', { audience: [RESOURCE, CARRIER] }, 'auth.jwt.audience[1] names an audience'],
+      // An audience need not be a URL, so nothing about its shape is checked.
+      ['an audience that is not a URL', { audience: [RESOURCE, 'client s3cr3t-pw'] }, 'auth.jwt.audience[1] names an audience'],
+    ])('names %s by position without quoting it', (_label, jwt, named) => {
+      const output = printed(signals({ secret: SECRET, ...jwt }));
+      expect(output).toContain(named);
+      for (const secret of SECRETS) expect(output).not.toContain(secret);
+    });
+
+    it('does not quote the audience in the escape-hatch note', () => {
+      const out = signals({ secret: SECRET, audience: CARRIER });
+      expect(out.divergences).toEqual([]);
+      expect(out.notes).toEqual([
+        expect.stringContaining('auth.jwt.audience does not name the advertised auth.resource'),
+      ]);
+      for (const secret of SECRETS) expect(printed(out)).not.toContain(secret);
+    });
+
+    it('names a repeated value by the first position it appears at', () => {
+      expect(
+        signals({ secret: SECRET, issuer: [ISSUERS[0], CARRIER, CARRIER] }).divergences,
+      ).toEqual([expect.stringContaining('auth.jwt.issuer[1] names an issuer')]);
+    });
   });
 
   it('reports a divergence and a note together when both apply', () => {
