@@ -158,25 +158,55 @@ jobs:
           # the install used the tarballs built here, not the registry.
           node -e "for (const p of ['kozou', '@kozou/svelte-ui']) { const e = require(p + '/package.json').engines; if (!e || !e.node) { console.error(p + ' was not installed from the packed tarball'); process.exit(1); } }"
 
-      - name: Start the CLI, the handler, and the Admin UI server
-        # `kozou dev` does not import the handler; it starts build/index.js
-        # in a child process, so start that entry point too and fetch a
-        # static asset from it. A runtime import missing from
-        # `dependencies` fails here, since only the tarballs are installed.
+      - name: Start the CLI, the handler, the route modules, and the Admin UI server
+        # This catches code that fails on the declared floor, and a package
+        # the published code imports that none of the installed tarballs
+        # brings in. It does not catch a package missing from one tarball's
+        # `dependencies` while another of the eight still brings it in, since
+        # all eight are installed together.
+        # Importing the handler loads the hooks, but SvelteKit loads route
+        # modules only on a first request, so load each one from the build
+        # manifest. `kozou dev` starts build/index.js in a child process
+        # rather than importing the handler, so start that entry point too
+        # and fetch a static asset from it.
         working-directory: ${{ runner.temp }}/consumer
         run: |
           npx --no-install kozou --help
           npx --no-install create-kozou --help
           node --input-type=module -e "await import('@kozou/svelte-ui/handler'); console.log('handler loaded')"
+          node --input-type=module -e "
+          const { manifest } = await import('./node_modules/@kozou/svelte-ui/build/server/manifest.js');
+          const { nodes, routes } = manifest;
+          if (!Array.isArray(nodes) || !Array.isArray(routes)) throw new Error('build/server/manifest.js no longer lists nodes and routes');
+          let loaded = 0;
+          for (const load of nodes) {
+            const node = await load();
+            loaded += 1;
+            if (node.component) { await node.component(); loaded += 1; }
+          }
+          for (const route of routes) {
+            if (route.endpoint) { await route.endpoint(); loaded += 1; }
+          }
+          console.log('loaded ' + loaded + ' route modules (' + nodes.length + ' nodes, ' + routes.length + ' routes)');
+          "
           PORT=3999 HOST=127.0.0.1 node node_modules/@kozou/svelte-ui/build/index.js > server.log 2>&1 &
           SERVER_PID=$!
-          for i in $(seq 1 30); do
-            if curl -fsS -o /dev/null http://127.0.0.1:3999/_app/version.json; then break; fi
+          # Wait for this server's own startup line, so the answer cannot come
+          # from another process that already holds the port; if the server
+          # exits first (EADDRINUSE, a failed import), stop waiting and fail.
+          status=1
+          for _ in $(seq 1 30); do
+            if grep -q 'Listening on http://127.0.0.1:3999' server.log; then status=0; break; fi
+            if ! kill -0 "$SERVER_PID" 2>/dev/null; then break; fi
             sleep 1
           done
-          status=0
-          curl -fsS http://127.0.0.1:3999/_app/version.json || status=$?
-          kill "$SERVER_PID" || true
+          if [ "$status" -eq 0 ]; then
+            curl -fsS -o version.json http://127.0.0.1:3999/_app/version.json || status=$?
+          fi
+          if [ "$status" -eq 0 ]; then
+            node -e "const v = JSON.parse(require('node:fs').readFileSync('version.json', 'utf8')); if (typeof v.version !== 'string') { console.error('version.json has no version string'); process.exit(1); }" || status=$?
+          fi
+          kill "$SERVER_PID" 2>/dev/null || true
           cat server.log
           exit "$status"
 

@@ -19,10 +19,10 @@ const BUILD_ADAPTER = resolve(packageRoot, 'build/adapter-node.js');
 // vite + SvelteKit + adapter-node build are exercised in a separate
 // step (`pnpm --filter @kozou/svelte-ui run build` in CI / locally).
 // These cases assert the expected artifacts once that step has run.
-// Locally they are skipped on a fresh checkout so `pnpm --filter
-// @kozou/svelte-ui run test` stays green; in CI the build always runs
-// first, so a missing artifact fails here instead of skipping silently
-// (for example if a SvelteKit release moves its output).
+// Locally they are skipped, not failed, when the build has not run; in
+// CI the build always runs first, so a missing artifact fails here
+// instead of skipping silently (for example if a SvelteKit release moves
+// its output).
 const skip = !process.env.CI && !existsSync(BUILD_ENTRY);
 
 describe('@kozou/svelte-ui build smoke', () => {
@@ -43,10 +43,10 @@ describe('@kozou/svelte-ui build smoke', () => {
   it.skipIf(skip)('leaves the build-time origin unset so ORIGIN is read at runtime', () => {
     const script = `const m = await import(${JSON.stringify(
       pathToFileURL(BUILD_ADAPTER).href,
-    )}); process.stdout.write(JSON.stringify({ hasOrigin: 'origin' in m, origin: m.origin ?? null }));`;
+    )}); process.stdout.write(JSON.stringify({ hasOrigin: 'origin' in m, type: typeof m.origin, value: String(m.origin) }));`;
     const out = execFileSync(process.execPath, ['--input-type=module', '-e', script], {
       encoding: 'utf8',
     });
-    expect(JSON.parse(out)).toEqual({ hasOrigin: true, origin: null });
+    expect(JSON.parse(out)).toEqual({ hasOrigin: true, type: 'undefined', value: 'undefined' });
   });
 });

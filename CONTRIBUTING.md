@@ -31,7 +31,7 @@ If you discover a security issue in Kozou — for example a bug that lets `@kozo
 
 Required:
 
-- **Node.js 24, 24.15 or later** — run `nvm install` in the repository root; it reads `.nvmrc` (`24`) and installs the latest 24.x, which is what CI uses. The root `package.json` declares `^24.15.0` because the test dependencies (jsdom) need it. Users of the published packages need only Node.js 22.17 or later (see the README).
+- **Node.js 24, 24.15 or later** — run `nvm install` in the repository root; it reads `.nvmrc` (`24`), the same Node.js line CI uses. The root `package.json` declares `^24.15.0` because the test dependencies (jsdom) need it. Running the published `kozou` CLI and Admin UI needs only Node.js 22.17 or later (see the README).
 - **pnpm 9 or later** — enable via `corepack enable && corepack prepare pnpm@latest --activate`, or install with `npm install -g pnpm`
 - **Docker 24 or later** — used by the test harness (testcontainers) and the `docker compose up` development stack
 - **PostgreSQL 16 or later** — automatically managed by testcontainers in unit tests; for manual integration testing, run `postgres:16` via Docker
