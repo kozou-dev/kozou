@@ -6,6 +6,11 @@ section below for the full command surface.
 
 ## Install
 
+Requires Node.js 22.17 or later. On Node.js 20 up to 22.16, pin
+v1.21.2, the last release that supports them (`npx kozou@1.21.2 …`);
+security fixes ship only in new releases, so a pinned version does
+not receive them.
+
 ```bash
 # Global, so the bin entries are on PATH
 npm install -g kozou

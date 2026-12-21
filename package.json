@@ -14,7 +14,7 @@
     "url": "https://github.com/kozou-dev/kozou/issues"
   },
   "engines": {
-    "node": ">=20",
+    "node": "^24.15.0",
     "pnpm": ">=9"
   },
   "packageManager": "pnpm@10.32.1",
@@ -42,7 +42,6 @@
     "overrides": {
       "body-parser": "^2.4.0",
       "brace-expansion@5": "^5.0.12",
-      "cookie": "^0.7.0",
       "esbuild": ">=0.28.1",
       "fast-uri": "^3.1.9",
       "hono": "^4.13.11",

@@ -8,13 +8,14 @@ the default is Kozou's bundled in-house REST backend (`@kozou/api`).
 
 > **Status:** published to npm as `@kozou/svelte-ui`. The package
 > ships only the adapter-node `build/` artifact; host integration
-> via `kozou dev` shipped in v0.1.1.
+> via `kozou dev` shipped in v0.1.1. Running `build/` needs
+> Node.js 22.17 or later.
 
 ## Stack
 
 | Layer | Pick |
 |-------|------|
-| Framework | SvelteKit 2 / Svelte 5 |
+| Framework | SvelteKit 3 / Svelte 5 |
 | Adapter | `@sveltejs/adapter-node` |
 | Styling | Tailwind v4 + shadcn-svelte design tokens |
 | Forms | `sveltekit-superforms` + `zod` 4 |
@@ -70,7 +71,7 @@ Query parameters on the list / view routes:
 
 ## Local development
 
-Required environment variables (Node 20+, pnpm 9+):
+Required environment variables (Node 24.15+ on the 24 line, pnpm 9+; see CONTRIBUTING.md):
 
 - `DATABASE_URL` — PostgreSQL connection string. Used by
   `hooks.server.ts` to introspect the schema on first request.

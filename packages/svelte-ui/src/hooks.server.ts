@@ -10,7 +10,7 @@
 // page through it so navigating between sibling detail pages reuses
 // the same referenced rows.
 
-import type { Handle } from '@sveltejs/kit';
+import type { Handle } from '@sveltejs/kit/hooks';
 
 import { buildSchemaContext } from '@kozou/core';
 import { introspect } from '@kozou/introspect';

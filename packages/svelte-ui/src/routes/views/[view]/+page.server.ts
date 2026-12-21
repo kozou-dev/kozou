@@ -9,7 +9,7 @@ import {
   pickViewDisplayColumns,
   pickViewSearchFields,
 } from '@kozou/ui-core';
-import { getAdapter } from '$lib/server/adapter.js';
+import { getAdapter } from '#lib/server/adapter.js';
 
 import type { PageServerLoad } from './$types';
 

@@ -13,7 +13,7 @@ import type { ColumnContext, SchemaContext, TableContext } from '@kozou/core';
 // adapter built from the real AdapterError class in beforeEach.
 const h = vi.hoisted(() => ({ adapter: null as unknown as Record<string, unknown> }));
 
-vi.mock('$lib/server/adapter.js', () => ({
+vi.mock('#lib/server/adapter.js', () => ({
   getAdapter: () => h.adapter,
   resetAdapterForTests: () => {},
 }));

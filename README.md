@@ -173,13 +173,15 @@ runtime that only ever serves the Admin UI this is the cheaper posture.
 
 ## Requirements
 
-Runtime requirements for v1.21.2:
+Runtime requirements for v1.22.0:
 
 - **PostgreSQL 16 or later** — the canonical source of truth
 - **Docker 24 or later** (optional) — recommended for the `docker compose up` stack, which brings up PostgreSQL and a `kozou` service running `kozou dev` (the bundled Admin UI + MCP HTTP server, plus Kozou's in-house REST backend served in-process) from `ghcr.io/kozou-dev/kozou` (a multi-arch image, native on linux/amd64 and linux/arm64). The default stack needs **no separate REST container**; to opt out and use an external PostgREST instead, set `adapter.type: postgrest` and add the (commented) service in the scaffold's `docker-compose.yml`.
-- **Node.js 20 or later** — for running the npm-published packages directly (`npx kozou …`)
+- **Node.js 22.17 or later** — for running the npm-published `kozou` CLI (`npx kozou …`) and the bundled Admin UI (`@kozou/svelte-ui`). Scaffolding with `npx -p kozou create-kozou …` needs it too, even if you then run the stack with Docker; running the container image alone needs no Node.js on the host. The library packages (`@kozou/core`, `@kozou/mcp`, and the others) declare no Node.js floor of their own.
 
-Contributors additionally need **pnpm 9 or later**. See [CONTRIBUTING.md](CONTRIBUTING.md) for the development environment setup.
+On Node.js 20 up to 22.16, pin v1.21.2, the last release that supports them: `npx kozou@1.21.2 …` or `npx -p kozou@1.21.2 create-kozou …`. Security fixes ship only in new releases (see [SECURITY.md](SECURITY.md)), so a pinned version does not receive them.
+
+Contributors additionally need **Node.js 24.15 or later on the 24 line** and **pnpm 9 or later**. See [CONTRIBUTING.md](CONTRIBUTING.md) for the development environment setup.
 
 ## Roadmap
 

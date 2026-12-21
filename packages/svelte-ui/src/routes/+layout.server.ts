@@ -4,7 +4,7 @@
 
 import type { LayoutServerLoad } from './$types';
 
-import { resolveMcpPosture } from '$lib/connect/mcp-connection.js';
+import { resolveMcpPosture } from '#lib/connect/mcp-connection.js';
 
 export const load: LayoutServerLoad = ({ locals }) => {
   return {

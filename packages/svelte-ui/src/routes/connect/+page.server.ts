@@ -2,7 +2,7 @@
 // and copy-paste client config so an operator (often a non-engineer) can point
 // Claude / Cursor at this database from the surface they already use — the
 // Admin UI — instead of finding the connection docs unaided. Pure projection
-// lives in $lib/connect/mcp-connection so the template stays declarative.
+// lives in #lib/connect/mcp-connection so the template stays declarative.
 
 import { error } from '@sveltejs/kit';
 
@@ -12,7 +12,7 @@ import {
   buildMcpConnectionInfo,
   resolveMcpHttpPort,
   resolveMcpPosture,
-} from '$lib/connect/mcp-connection.js';
+} from '#lib/connect/mcp-connection.js';
 
 export const load: PageServerLoad = ({ url }) => {
   // `kozou dev` reports which posture the endpoint runs in; the page has to

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import ListTable from '$lib/list/ListTable.svelte';
+  import ListTable from '#lib/list/ListTable.svelte';
 
   let { data } = $props();
 </script>

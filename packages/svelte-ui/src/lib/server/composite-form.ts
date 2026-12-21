@@ -23,11 +23,11 @@
 //     picker contract's '' unselected sentinel and is a documented
 //     limitation (see promoteCompositeMemberWidgets).
 
-import type { RelationFieldConfig } from '$lib/form/relation-field-config.js';
+import type { RelationFieldConfig } from '#lib/form/relation-field-config.js';
 import {
   COMPOSITE_CLEAR_VALUE,
   compositeParamName,
-} from '$lib/form/relation-field-config.js';
+} from '#lib/form/relation-field-config.js';
 
 /** A native FormData submission converted to a plain object, with blank
  *  fields omitted so the schema defaults apply (mirroring how superforms

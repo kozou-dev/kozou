@@ -1,8 +1,8 @@
 <script lang="ts">
   import type { RelationOption } from '@kozou/core';
 
-  import { fetchRelationOptions } from '$lib/form/relation-options-client.js';
-  import { createRelationSearch } from '$lib/form/relation-search.js';
+  import { fetchRelationOptions } from '#lib/form/relation-options-client.js';
+  import { createRelationSearch } from '#lib/form/relation-search.js';
   import { encodeResourceId } from '@kozou/ui-core';
 
   import RelationSelect from './relation-select.svelte';

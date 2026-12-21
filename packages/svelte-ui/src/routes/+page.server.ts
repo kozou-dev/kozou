@@ -1,11 +1,11 @@
 // Dashboard route data loader. Pure projection lives in
-// $lib/dashboard/group so the .svelte template stays declarative
+// #lib/dashboard/group so the .svelte template stays declarative
 // and the projection is unit-testable in isolation.
 
 import type { PageServerLoad } from './$types';
 
-import { groupForDashboard } from '$lib/dashboard/group.js';
-import { getAdapter } from '$lib/server/adapter.js';
+import { groupForDashboard } from '#lib/dashboard/group.js';
+import { getAdapter } from '#lib/server/adapter.js';
 
 export const load: PageServerLoad = ({ locals }) => {
   // The "Actions" surface only works against a backend that serves /rpc/ (the

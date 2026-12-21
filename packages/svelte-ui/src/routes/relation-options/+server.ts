@@ -7,10 +7,8 @@
 // table, real label / search columns) lives in `searchRelationOptions` so it
 // is unit-tested independently of the HTTP layer.
 
-import { json } from '@sveltejs/kit';
-
-import { getAdapter } from '$lib/server/adapter.js';
-import { searchRelationOptions } from '$lib/server/relation-options.js';
+import { getAdapter } from '#lib/server/adapter.js';
+import { searchRelationOptions } from '#lib/server/relation-options.js';
 
 import type { RequestHandler } from './$types';
 
@@ -26,5 +24,5 @@ export const GET: RequestHandler = async ({ url, locals }) => {
       limit: url.searchParams.get('limit'),
     },
   );
-  return json({ options });
+  return Response.json({ options });
 };

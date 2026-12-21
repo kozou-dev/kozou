@@ -26,7 +26,7 @@ import type {
   SchemaContext,
 } from '@kozou/core';
 
-import type { RelationFieldConfig } from '$lib/form/relation-field-config.js';
+import type { RelationFieldConfig } from '#lib/form/relation-field-config.js';
 import { encodeResourceId } from '@kozou/ui-core';
 
 /** First-page size for the pre-rendered picker; the live search re-queries
