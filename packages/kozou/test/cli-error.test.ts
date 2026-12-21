@@ -354,23 +354,32 @@ describe('the CLI entry point, run as a process', () => {
   // Issues #306 and #307, run the way the issues report them: `kozou mcp
   // --http`, from a config file and from the environment variable that feeds
   // the same value. The #307 refusal ends the process. The #306 warning does
-  // not, so that run is stopped once the server reports it is listening — every
-  // startup line has been written by then.
+  // not, so that run is stopped once the DNS-rebinding guard line is complete:
+  // it is the last line startHttpServer writes, and the CLI writes nothing
+  // after startHttpServer returns.
   describe('a credential in a value printed at startup (`kozou mcp --http`)', () => {
     const DB = ['database:', '  url: postgres://u:p@db:5432/app'];
     const JWT_SECRET = 'cli-error-test-secret-0123456789abcdef';
-    const LISTENING = 'MCP HTTP listening on';
+    const LAST_STARTUP_LINE = /DNS-rebinding guard: accepting Host names [^\n]*\n/;
 
     async function runMcpHttp(
       config: string,
       extraEnv: NodeJS.ProcessEnv = {},
-    ): Promise<{ listening: boolean; status: number | null; output: string }> {
+    ): Promise<{ started: boolean; status: number | null; output: string }> {
+      // The KOZOU_* variables of whoever runs the tests are dropped: they
+      // override the config file, so an inherited KOZOU_MCP_HTTP_ADVERTISED_URL
+      // would replace the value under test and let a regression pass, and an
+      // inherited KOZOU_MCP_HTTP_ENABLED or KOZOU_JWT_JWKS_URI would fail a run
+      // that is correct.
+      const inherited = Object.fromEntries(
+        Object.entries(process.env).filter(([key]) => !key.startsWith('KOZOU_')),
+      );
       const child = spawn(
         process.execPath,
         ['--import', 'tsx', CLI, 'mcp', '--http', '--port', '0', '--config', config],
         {
           cwd: fileURLToPath(new URL('..', import.meta.url)),
-          env: { ...process.env, DATABASE_URL: '', ...extraEnv },
+          env: { ...inherited, DATABASE_URL: '', ...extraEnv },
         },
       );
       let output = '';
@@ -386,16 +395,16 @@ describe('the CLI entry point, run as a process', () => {
         }),
       );
       const deadline = Date.now() + 20_000;
-      while (!output.includes(LISTENING) && !closed) {
+      while (!LAST_STARTUP_LINE.test(output) && !closed) {
         if (Date.now() > deadline) {
           child.kill('SIGKILL');
-          throw new Error(`kozou mcp --http neither listened nor exited:\n${output}`);
+          throw new Error(`kozou mcp --http neither finished starting nor exited:\n${output}`);
         }
         await new Promise((resolve) => setTimeout(resolve, 20));
       }
-      const listening = output.includes(LISTENING);
+      const started = LAST_STARTUP_LINE.test(output);
       if (!closed) child.kill('SIGTERM');
-      return { listening, status: await status, output };
+      return { started, status: await status, output };
     }
 
     const httpConfig = (lines: string[]): Promise<string> =>
@@ -437,7 +446,7 @@ describe('the CLI entry point, run as a process', () => {
           'issuer: "https://u:s3cr3t-pw@as.example.com/?token=s3cr3t-query#frag=s3cr3t-fragment"',
         ]),
       );
-      expect(run.listening).toBe(true);
+      expect(run.started).toBe(true);
       expect(run.output).toContain(
         'auth.jwt.issuer names an issuer that auth.authorizationServers does not advertise',
       );
@@ -451,7 +460,7 @@ describe('the CLI entry point, run as a process', () => {
         KOZOU_JWT_SECRET: JWT_SECRET,
         KOZOU_JWT_ISSUER: 'https://as.example.com/?api_key=s3cr3t-key',
       });
-      expect(run.listening).toBe(true);
+      expect(run.started).toBe(true);
       expect(run.output).toContain(
         'auth.jwt.issuer names an issuer that auth.authorizationServers does not advertise',
       );
@@ -467,7 +476,7 @@ describe('the CLI entry point, run as a process', () => {
           '  - "https://other.example.com/?k=s3cr3t-aud"',
         ]),
       );
-      expect(run.listening).toBe(true);
+      expect(run.started).toBe(true);
       expect(run.output).toContain('auth.jwt.audience[1] names an audience');
       expect(run.output).not.toContain('s3cr3t-aud');
     });

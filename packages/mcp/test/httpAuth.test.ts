@@ -538,8 +538,13 @@ describe('resolveMcpHttpAuth', () => {
       for (const secret of SECRETS) expect(output).not.toContain(secret);
     });
 
-    it('does not quote the audience in the escape-hatch note', () => {
-      const out = signals({ secret: SECRET, audience: CARRIER });
+    // Both shapes the option takes, so a change that quotes only one of them
+    // still fails here.
+    it.each([
+      ['a string', CARRIER],
+      ['a list', ['kozou-rest-client-id', CARRIER]],
+    ])('does not quote the audience in the escape-hatch note when it is %s', (_label, audience) => {
+      const out = signals({ secret: SECRET, audience });
       expect(out.divergences).toEqual([]);
       expect(out.notes).toEqual([
         expect.stringContaining('auth.jwt.audience does not name the advertised auth.resource'),
@@ -547,10 +552,15 @@ describe('resolveMcpHttpAuth', () => {
       for (const secret of SECRETS) expect(printed(out)).not.toContain(secret);
     });
 
+    // The first position is 2 here, not 1, so an index that is computed wrongly
+    // (or not at all) cannot pass by accident.
     it('names a repeated value by the first position it appears at', () => {
       expect(
-        signals({ secret: SECRET, issuer: [ISSUERS[0], CARRIER, CARRIER] }).divergences,
-      ).toEqual([expect.stringContaining('auth.jwt.issuer[1] names an issuer')]);
+        signals({ secret: SECRET, issuer: [ISSUERS[0], ISSUERS[0], CARRIER, CARRIER] }).divergences,
+      ).toEqual([expect.stringContaining('auth.jwt.issuer[2] names an issuer')]);
+      expect(
+        signals({ secret: SECRET, audience: [RESOURCE, RESOURCE, CARRIER, CARRIER] }).divergences,
+      ).toEqual([expect.stringContaining('auth.jwt.audience[2] names an audience')]);
     });
   });
 
