@@ -343,14 +343,25 @@ function describeConstraint(value: string | string[] | undefined): {
  *  The degenerate shapes are not all API-only: `audience: []` passes the
  *  kozou CLI's schema (the array branch carries no `.min(1)`), and both
  *  config lists accept duplicate entries, so a plain config file can reach
- *  the empty-list and duplicate paths. */
+ *  the empty-list and duplicate paths.
+ *
+ *  A `jwt.issuer` or `jwt.audience` value is named by where it sits in the
+ *  config, never quoted (issue #306). Neither is checked for userinfo, a query
+ *  or a fragment before this runs — an audience need not be a URL at all (RFC
+ *  7519 StringOrURI) — so quoting one would print any credential it carries on
+ *  every start. The advertised `authorizationServers` entries and `resource`
+ *  are quoted: resolveMcpHttpAuth has already refused userinfo, a query and a
+ *  fragment in each of them. */
 function collectAdvertisementSignals(
   opts: McpHttpAuthOptions,
   jwt: AuthConfig['jwt'],
 ): { divergences: string[]; notes: string[] } {
   const divergences: string[] = [];
   const notes: string[] = [];
-  const quote = (values: string[]): string => values.map((v) => `"${v}"`).join(', ');
+  // The first index the value appears at: describeConstraint de-duplicates, so
+  // one line stands for every repeat of a value.
+  const position = (key: string, configured: string | string[] | undefined, value: string): string =>
+    Array.isArray(configured) ? `${key}[${configured.indexOf(value)}]` : key;
 
   const issuer = describeConstraint(jwt.issuer);
   if (issuer.presenceOnly) {
@@ -377,8 +388,9 @@ function collectAdvertisementSignals(
     for (const accepted of issuer.values) {
       if (opts.authorizationServers.includes(accepted)) continue;
       divergences.push(
-        `auth.jwt.issuer accepts "${accepted}", which auth.authorizationServers does not ` +
-          `advertise: a token from an issuer this server never told its clients about is honoured.`,
+        `${position('auth.jwt.issuer', jwt.issuer, accepted)} names an issuer that ` +
+          'auth.authorizationServers does not advertise: a token from an issuer this server ' +
+          'never told its clients about is honoured.',
       );
     }
     for (const advertised of new Set(opts.authorizationServers)) {
@@ -413,9 +425,9 @@ function collectAdvertisementSignals(
     for (const extra of audience.values) {
       if (extra === opts.resource) continue;
       divergences.push(
-        `auth.jwt.audience accepts "${extra}" as well as the advertised auth.resource: a token ` +
-          `minted for "${extra}" is honoured here, so this endpoint answers for a resource it ` +
-          `does not advertise.`,
+        `${position('auth.jwt.audience', jwt.audience, extra)} names an audience accepted as ` +
+          'well as the advertised auth.resource: a token minted for it is honoured here, so ' +
+          'this endpoint answers for a resource it does not advertise.',
       );
     }
   } else {
@@ -426,10 +438,10 @@ function collectAdvertisementSignals(
       );
     }
     notes.push(
-      `auth.jwt.audience expects ${quote(audience.values)}, not the advertised auth.resource ` +
-        `"${opts.resource}": a token carrying any of those audiences is accepted, which is what ` +
-        `the setting is for. A token whose only audience is the advertised resource is rejected; ` +
-        `one carrying both passes, because the two lists are intersected rather than compared ` +
+      `auth.jwt.audience does not name the advertised auth.resource "${opts.resource}": a token ` +
+        `carrying any audience it does name is accepted, which is what the setting is for. A ` +
+        `token whose only audience is the advertised resource is rejected; one that also carries ` +
+        `a named audience passes, because the two lists are intersected rather than compared ` +
         `whole.`,
     );
   }

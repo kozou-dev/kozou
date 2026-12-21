@@ -293,10 +293,14 @@ function resolveAdvertisedUrl(
   // The path this server actually serves, not the default: an embedder that sets
   // `mcpPath` is reached there and only there. The CLI never sets it, which is
   // why its own config check can name /mcp outright.
+  //
+  // The refused path is not quoted (issue #307): a token can sit in it, as in
+  // `https://host/<token>/mcp`. Nor can the userinfo check below come first and
+  // make quoting safe — it looks at userinfo, not at the path.
   if (parsed.pathname !== mcpPath) {
     throw new Error(
-      `${prefix} advertisedUrl must have the path ${mcpPath} exactly (got ` +
-        `"${parsed.pathname}") — the transport serves that path and no other.`,
+      `${prefix} advertisedUrl must have the path ${mcpPath} exactly — the transport serves ` +
+        'that path and no other.',
     );
   }
   const unusable = unusableAdvertisedUrlReason(parsed);

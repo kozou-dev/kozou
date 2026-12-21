@@ -323,13 +323,17 @@ const mcpHttpServerSchema = z
     // capability limit, not a formatting rule, so the message states the
     // predicate it actually applies rather than a looser one the operator
     // would edit against in vain (issue #266).
+    //
+    // The refused path is not quoted (issue #307): a token can sit in it, as in
+    // `https://host/<token>/mcp`, and no check above looks there. The message
+    // names the shapes it refuses instead.
     if (parsed.pathname !== MCP_HTTP_PATH) {
       ctx.addIssue({
         code: 'custom',
         message:
           `server.mcp.http.advertisedUrl must have the path ${MCP_HTTP_PATH} exactly — the ` +
-          `transport serves that path and no other — but got "${parsed.pathname}". A bare ` +
-          `host, a trailing slash ("${MCP_HTTP_PATH}/") and a sub-path ` +
+          `transport serves that path and no other. A bare host, a trailing slash ` +
+          `("${MCP_HTTP_PATH}/") and a sub-path ` +
           `("/api${MCP_HTTP_PATH}") are all refused: an endpoint reached under a path ` +
           `prefix cannot be advertised. e.g. http://localhost:4334${MCP_HTTP_PATH}.`,
         path: ['advertisedUrl'],
