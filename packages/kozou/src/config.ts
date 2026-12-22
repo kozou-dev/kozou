@@ -14,13 +14,14 @@
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { resolve, isAbsolute } from 'node:path';
-import { parse as parseYAML } from 'yaml';
 import { z } from 'zod';
 import {
   unusableAdvertisedUrlReason,
   unusableAllowedHostReason,
   type McpHttpAuthOptions,
 } from '@kozou/mcp';
+
+import { parseConfigYaml } from './config-yaml.js';
 
 // ---- Schema ---------------------------------------------------------------
 
@@ -1068,8 +1069,10 @@ export async function loadConfig(opts: LoadConfigOptions = {}): Promise<KozouCon
   if (!opts.skipFile && existsSync(absPath)) {
     const content = await readFile(absPath, 'utf8');
     try {
-      raw = parseYAML(content) ?? {};
+      raw = parseConfigYaml(content, absPath) ?? {};
     } catch (err) {
+      // Safe to repeat: parseConfigYaml reports what is wrong and where, never
+      // what the file says there. The file holds the database password.
       const message = err instanceof Error ? err.message : String(err);
       throw new KozouConfigError(
         `Failed to parse kozou config: ${message}`,

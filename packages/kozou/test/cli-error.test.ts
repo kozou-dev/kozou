@@ -351,6 +351,42 @@ describe('the CLI entry point, run as a process', () => {
     });
   });
 
+  // A YAML mistake in the config file. The error ends the process; the warning
+  // does not go through formatCliError at all, so only a run shows what reaches
+  // stderr. That run goes on to a database nothing listens on, and dies there.
+  describe('a credential next to a YAML mistake in the config file (`kozou inspect`)', () => {
+    it('refuses a repeated key without printing the line, exit 1', async () => {
+      const run = runInspect(
+        await writeConfig([
+          'database:',
+          '  url: postgres://u:s3cr3t-old@db:5432/app',
+          '  url: postgres://u:s3cr3t-new@db:5432/app',
+        ]),
+      );
+      expect(run.status).toBe(1);
+      expect(run.stderr).toContain(
+        'Failed to parse kozou config: a mapping key appears more than once at line 3, column 3',
+      );
+      expect(run.stderr + run.stdout).not.toContain('s3cr3t');
+    });
+
+    it('warns about an unknown tag without printing the line', async () => {
+      const file = await writeConfig([
+        'database:',
+        '  url: postgres://u:s3cr3t-pw@127.0.0.1:1/app',
+        'auth:',
+        '  jwt:',
+        '    secret: !secret s3cr3t-jwt',
+      ]);
+      // An inherited NODE_NO_WARNINGS or NODE_OPTIONS=--no-warnings would hide
+      // the line under test.
+      const run = runInspect(file, { NODE_NO_WARNINGS: '', NODE_OPTIONS: '' });
+      expect(run.stderr).toContain('YAMLWarning: a tag (`!name`) is not supported');
+      expect(run.stderr).toContain(`at line 5, column 13 of ${file}`);
+      expect(run.stderr + run.stdout).not.toContain('s3cr3t');
+    });
+  });
+
   // Issues #306 and #307, run the way the issues report them: `kozou mcp
   // --http`, from a config file and from the environment variable that feeds
   // the same value. The #307 refusal ends the process. The #306 warning does
