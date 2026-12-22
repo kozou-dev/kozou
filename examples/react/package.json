@@ -15,7 +15,7 @@
     "@kozou/core": "workspace:*",
     "@kozou/introspect": "workspace:*",
     "@kozou/ui-core": "workspace:*",
-    "next": "^16.5.1",
+    "next": "^16.5.3",
     "pg": "^8.23.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

@@ -12,8 +12,8 @@
     "emit-schema": "tsx src/schema/emit.ts"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.21.0",
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@anthropic-ai/sdk": "^1.23.0",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "pg": "^8.23.1",
     "yaml": "^2.9.1",
     "zod": "^4.6.7"
