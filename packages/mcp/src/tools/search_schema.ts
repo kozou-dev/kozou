@@ -6,6 +6,7 @@ import {
   type SearchSchemaHit,
   type SearchSchemaInput,
   type SearchSchemaKind,
+  type SearchSchemaMatchedBy,
   type SearchSchemaMatchedField,
   type SearchSchemaOutput,
 } from '../schemas/search_schema.js';
@@ -26,6 +27,15 @@ const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
 const SNIPPET_PAD = 40;
 
+// The word search runs only for a query of 2 to MAX_WORDS distinct words, none
+// longer than MAX_WORD_LENGTH. The first bound caps the work per object whatever
+// the length of the query; the second keeps each word's pattern far below the
+// size at which the regex engine refuses it. A query over a bound is not cut
+// down to fit: the hits would then be reported as containing every word while
+// ignoring the rest.
+const MAX_WORDS = 8;
+const MAX_WORD_LENGTH = 200;
+
 // An identifier/label match is more specific than a prose match; an enum member
 // is a fairly specific hit too. Weights are advisory ranking, not a contract.
 const FIELD_WEIGHT: Record<SearchSchemaMatchedField, number> = {
@@ -36,6 +46,12 @@ const FIELD_WEIGHT: Record<SearchSchemaMatchedField, number> = {
   description: 5,
   policy: 4,
 };
+
+// What a word scores in the name of a column's table or view; the column's own
+// fields can score the same word higher. Less than a name of its own, so that a
+// view called `vw_customer_lifetime_value` ranks above its `customer_id` column
+// for "customer lifetime value".
+const RELATION_WEIGHT = 5;
 
 // Long prose fields get a windowed snippet; short fields are returned whole.
 const LONG_FIELDS: ReadonlySet<SearchSchemaMatchedField> = new Set<SearchSchemaMatchedField>([
@@ -64,21 +80,57 @@ interface Match {
   score: number;
 }
 
-/** Locate the query (as a precompiled case-insensitive matcher) in `flat` and
+/** One searchable object: what a hit on it reports, and the text it is found by. */
+interface SearchNode {
+  kind: SearchSchemaKind;
+  ref: string;
+  label: string;
+  candidates: Candidate[];
+  /** For a column, the name of its table or view. Only the word search reads it. */
+  relation?: string;
+}
+
+/** A query (or one word of it) with its precompiled case-insensitive matcher. */
+interface Term {
+  matcher: RegExp;
+  lower: string;
+}
+
+function toTerm(text: string): Term {
+  return { matcher: new RegExp(escapeRegExp(text), 'iu'), lower: text.toLowerCase() };
+}
+
+/** The distinct words of a query, or null when it is not a query the word search
+ *  takes. `\s` covers the ideographic space (U+3000). Two words are the same when
+ *  the matcher of one matches the whole of the other: comparing lower-cased
+ *  copies would disagree with the search about characters such as U+0130, and the
+ *  result would then depend on the order of the words. */
+function toWords(query: string): Term[] | null {
+  const words: Term[] = [];
+  for (const text of query.split(/\s+/)) {
+    if (text === '') continue;
+    if (text.length > MAX_WORD_LENGTH) return null;
+    if (words.some((w) => w.matcher.exec(text)?.[0].length === text.length)) continue;
+    if (words.length === MAX_WORDS) return null;
+    words.push(toTerm(text));
+  }
+  return words.length < 2 ? null : words;
+}
+
+/** Locate a term (a precompiled case-insensitive matcher) in `flat` and
  *  score the match quality: whole-field equality > prefix > word-boundary
  *  start > mid-word. The index refers to the ORIGINAL `flat` (matching on a
  *  lower-cased copy would drift for characters whose lowercase changes length,
  *  e.g. U+0130), so the snippet slice and the boundary char stay aligned. */
 function findMatch(
-  matcher: RegExp,
-  queryLower: string,
+  term: Term,
   flat: string,
 ): { index: number; length: number; bonus: number } | null {
-  const m = matcher.exec(flat);
+  const m = term.matcher.exec(flat);
   if (m === null) return null;
   const index = m.index;
   let bonus = 0;
-  if (flat.toLowerCase() === queryLower) bonus = 5;
+  if (flat.toLowerCase() === term.lower) bonus = 5;
   else if (index === 0) bonus = 3;
   else if (!WORD_CHAR.test(flat[index - 1] ?? '')) bonus = 1;
   return { index, length: m[0].length, bonus };
@@ -96,13 +148,18 @@ function makeSnippet(
   return `${start > 0 ? '…' : ''}${flat.slice(start, end)}${end < flat.length ? '…' : ''}`;
 }
 
+/** A candidate's text as it is searched: prose has its whitespace collapsed. */
+function flatten(c: Candidate): string {
+  return LONG_FIELDS.has(c.field) ? c.text.replace(/\s+/g, ' ').trim() : c.text.trim();
+}
+
 /** The single best-scoring field among a node's candidates (one hit per node). */
-function bestMatch(matcher: RegExp, queryLower: string, candidates: Candidate[]): Match | null {
+function matchPhrase(query: Term, node: SearchNode): Match | null {
   let best: Match | null = null;
-  for (const c of candidates) {
-    const flat = LONG_FIELDS.has(c.field) ? c.text.replace(/\s+/g, ' ').trim() : c.text.trim();
+  for (const c of node.candidates) {
+    const flat = flatten(c);
     if (!flat) continue;
-    const found = findMatch(matcher, queryLower, flat);
+    const found = findMatch(query, flat);
     if (!found) continue;
     const score = FIELD_WEIGHT[c.field] + found.bonus;
     if (best === null || score > best.score) {
@@ -110,6 +167,61 @@ function bestMatch(matcher: RegExp, queryLower: string, candidates: Candidate[])
     }
   }
   return best;
+}
+
+/** Match a node that contains every word, in any order and in any of its fields.
+ *  A column also counts the words in the name of its table or view, so
+ *  "orders status" finds `orders.status`; at least one word must be the column's
+ *  own, or every column of `order_items` would answer "order items".
+ *
+ *  The score is the sum of each word's best field. The field reported is the one
+ *  that contains the most of the words (then the higher-scoring one), because
+ *  that is the one that shows why the object matched. */
+function matchAllWords(words: Term[], node: SearchNode): Match | null {
+  const fields = node.candidates.map((c) => ({
+    field: c.field,
+    flat: flatten(c),
+    words: 0,
+    score: 0,
+    at: null as { index: number; length: number } | null,
+  }));
+  let score = 0;
+  for (const word of words) {
+    let best = 0;
+    if (node.relation !== undefined) {
+      const found = findMatch(word, node.relation);
+      if (found) best = RELATION_WEIGHT + found.bonus;
+    }
+    for (const f of fields) {
+      const found = findMatch(word, f.flat);
+      if (!found) continue;
+      const fieldScore = FIELD_WEIGHT[f.field] + found.bonus;
+      f.words += 1;
+      f.score += fieldScore;
+      if (f.at === null || found.index < f.at.index) f.at = found;
+      if (fieldScore > best) best = fieldScore;
+    }
+    // Every weight is positive, so 0 means the word was not found.
+    if (best === 0) return null;
+    score += best;
+  }
+  let shown: (typeof fields)[number] | null = null;
+  for (const f of fields) {
+    if (f.at === null) continue;
+    if (
+      shown === null ||
+      f.words > shown.words ||
+      (f.words === shown.words && f.score > shown.score)
+    ) {
+      shown = f;
+    }
+  }
+  if (shown === null || shown.at === null) return null;
+  return {
+    field: shown.field,
+    snippet: makeSnippet(shown.field, shown.flat, shown.at.index, shown.at.length),
+    score,
+  };
 }
 
 /** Searchable fields of a column, shared by table and view columns. */
@@ -142,27 +254,21 @@ export function searchSchema(input: SearchSchemaInput, ctx: SchemaContext): Sear
     }
     throw err;
   }
-  const queryLower = parsed.query.toLowerCase();
-  // Compile the case-insensitive matcher once per search (not per candidate):
-  // the query is fixed, so this bounds the regex cost on large schemas.
-  const matcher = new RegExp(escapeRegExp(parsed.query), 'iu');
   const limit = Math.min(parsed.limit ?? DEFAULT_LIMIT, MAX_LIMIT);
   const kindFilter = parsed.kinds ? new Set<SearchSchemaKind>(parsed.kinds) : null;
 
   const wantKind = (k: SearchSchemaKind): boolean => kindFilter === null || kindFilter.has(k);
   const inSchema = (s: string): boolean => parsed.schema === undefined || s === parsed.schema;
 
-  const hits: SearchSchemaHit[] = [];
+  const nodes: SearchNode[] = [];
   const push = (
     kind: SearchSchemaKind,
     ref: string,
     label: string,
     candidates: Candidate[],
+    relation?: string,
   ): void => {
-    const m = bestMatch(matcher, queryLower, candidates);
-    if (m) {
-      hits.push({ kind, ref, label, matchedField: m.field, snippet: m.snippet, score: m.score });
-    }
+    nodes.push({ kind, ref, label, candidates, relation });
   };
 
   // Tables and their columns.
@@ -181,7 +287,7 @@ export function searchSchema(input: SearchSchemaInput, ctx: SchemaContext): Sear
       }
       if (wantKind('column')) {
         for (const col of t.columns) {
-          push('column', `${t.qualifiedName}.${col.name}`, col.label, columnCandidates(col));
+          push('column', `${t.qualifiedName}.${col.name}`, col.label, columnCandidates(col), t.name);
         }
       }
     }
@@ -204,7 +310,7 @@ export function searchSchema(input: SearchSchemaInput, ctx: SchemaContext): Sear
       }
       if (wantKind('column')) {
         for (const col of v.columns) {
-          push('column', `${v.qualifiedName}.${col.name}`, col.label, columnCandidates(col));
+          push('column', `${v.qualifiedName}.${col.name}`, col.label, columnCandidates(col), v.name);
         }
       }
     }
@@ -236,6 +342,40 @@ export function searchSchema(input: SearchSchemaInput, ctx: SchemaContext): Sear
     }
   }
 
+  const collect = (match: (node: SearchNode) => Match | null): SearchSchemaHit[] => {
+    const found: SearchSchemaHit[] = [];
+    for (const node of nodes) {
+      const m = match(node);
+      if (m) {
+        found.push({
+          kind: node.kind,
+          ref: node.ref,
+          label: node.label,
+          matchedField: m.field,
+          snippet: m.snippet,
+          score: m.score,
+        });
+      }
+    }
+    return found;
+  };
+
+  // The whole query first, as one substring. Only when nothing at all contains
+  // it (within the requested schema and kinds) does a multi-word query fall back
+  // to the objects containing every word: a query that finds something as a
+  // phrase keeps exactly those hits. Each matcher is compiled once per search,
+  // not per candidate, which bounds the regex cost on large schemas.
+  const phrase = toTerm(parsed.query);
+  let matchedBy: SearchSchemaMatchedBy = 'phrase';
+  let hits = collect((node) => matchPhrase(phrase, node));
+  if (hits.length === 0) {
+    const words = toWords(parsed.query);
+    if (words !== null) {
+      matchedBy = 'words';
+      hits = collect((node) => matchAllWords(words, node));
+    }
+  }
+
   // Rank: score desc, then ref then kind ascending for a stable, deterministic
   // order (two objects can share neither ref nor kind, so this is a total order).
   hits.sort(
@@ -247,6 +387,7 @@ export function searchSchema(input: SearchSchemaInput, ctx: SchemaContext): Sear
 
   return {
     query: parsed.query,
+    matchedBy,
     truncated: hits.length > limit,
     hits: hits.slice(0, limit),
   };

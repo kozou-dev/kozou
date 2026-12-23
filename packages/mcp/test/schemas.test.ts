@@ -395,6 +395,12 @@ describe('search_schema schemas', () => {
       }),
     ).not.toThrow();
   });
+  it('output: matchedBy is phrase or words', () => {
+    const base = { query: 'inv', truncated: false, hits: [] };
+    expect(searchSchemaOutputSchema.parse({ ...base, matchedBy: 'phrase' }).matchedBy).toBe('phrase');
+    expect(searchSchemaOutputSchema.parse({ ...base, matchedBy: 'words' }).matchedBy).toBe('words');
+    expect(() => searchSchemaOutputSchema.parse({ ...base, matchedBy: 'any' })).toThrow();
+  });
   it('output: an unknown matchedField throws', () => {
     expect(() =>
       searchSchemaOutputSchema.parse({

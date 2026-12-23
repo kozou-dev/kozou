@@ -113,11 +113,17 @@ const TOOL_DEFINITIONS = [
   {
     name: 'search_schema',
     description:
-      'Search the schema documentation for a substring and return ranked hits ' +
+      'Search the schema documentation for a phrase and return ranked hits ' +
       '— the way to find "which tables, columns, views, functions, or enums ' +
       'relate to X?" without enumerating the whole catalog. Matches object ' +
       'names, labels, COMMENT bodies, @ai notes, @policy notes, and enum ' +
-      'members. Each hit names what matched, which field it matched on, and a ' +
+      'members. If nothing contains the whole phrase and it has 2 to 8 distinct ' +
+      'words, the hits are instead the objects that contain every word, in any ' +
+      'order; a column may have some of them in its table or view name, but at ' +
+      'least one must be its own. `matchedBy` says which search the result is ' +
+      'from, "phrase" or "words". No hits with "phrase" means that only the ' +
+      'phrase was tried; no hits with "words" means that both were, so try ' +
+      'fewer words. Each hit names what matched, which field it matched on, and a ' +
       'snippet, so you know which describe_table / describe_view / ' +
       'describe_functions call to make next. A concept (business view) is ' +
       'found as a "view" hit, but text unique to a concept — its example ' +
@@ -130,7 +136,7 @@ const TOOL_DEFINITIONS = [
         query: {
           type: 'string',
           minLength: 1,
-          description: 'Case-insensitive substring to search for',
+          description: 'Case-insensitive phrase, or words, to search for',
         },
         schema: { type: 'string', description: 'Restrict to a single schema (default: all)' },
         kinds: {
