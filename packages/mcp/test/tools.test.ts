@@ -839,4 +839,176 @@ describe('MCP search_schema (no DB)', () => {
     expect(note!.snippet).not.toContain('\n');
     expect(note!.snippet).not.toMatch(/ {2,}/);
   });
+
+  describe('a query of several words', () => {
+    it('keeps to the phrase hits when the whole query is found somewhere', async () => {
+      const ctx = await buildSchemaContext({ raw });
+      // "customer invoices" is in the table's COMMENT. Two of its columns say
+      // "customer" and would join a word search through the table's name.
+      const r = searchSchema({ query: 'customer invoices' }, ctx);
+      expect(r.matchedBy).toBe('phrase');
+      expect(r.hits.map((h) => h.ref)).toEqual(['public.invoices']);
+    });
+
+    it('falls back to the objects containing every word, a column by its table name too', async () => {
+      const ctx = await buildSchemaContext({ raw });
+      // "invoices" is only in the table's name; the column's COMMENT says "invoice".
+      const r = searchSchema({ query: 'invoices status' }, ctx);
+      expect(r.matchedBy).toBe('words');
+      expect(r.hits.map((h) => h.ref)).toEqual(['public.invoices.status']);
+      expect(r.hits[0]!.matchedField).toBe('name');
+      expect(r.hits[0]!.snippet).toBe('status');
+    });
+
+    it('does not depend on the order of the words, their case, or the kind of space', async () => {
+      const ctx = await buildSchemaContext({ raw });
+      for (const query of ['status invoices', 'INVOICES Status', 'invoices\u3000status', ' invoices\n status ']) {
+        const r = searchSchema({ query }, ctx);
+        expect(r.matchedBy, query).toBe('words');
+        expect(r.hits.map((h) => h.ref), query).toEqual(['public.invoices.status']);
+      }
+    });
+
+    it('finds an identifier whose words are joined by an underscore', async () => {
+      const ctx = await buildSchemaContext({ raw });
+      const r = searchSchema({ query: 'order status' }, ctx);
+      expect(r.matchedBy).toBe('words');
+      expect(r.hits.map((h) => h.ref)).toContain('public.order_status');
+    });
+
+    it('does not return a column that has none of the words itself', async () => {
+      const ctx = await buildSchemaContext({ raw });
+      // Both words are in the view's name, so its `id` column has them only
+      // through the view, which is already a hit.
+      const r = searchSchema({ query: 'unpaid invoices' }, ctx);
+      expect(r.matchedBy).toBe('words');
+      expect(r.hits.map((h) => h.ref)).toEqual(['public.vw_unpaid_invoices']);
+    });
+
+    it('ranks an object named by the words above a column that has some of them', async () => {
+      const ctx = await buildSchemaContext({
+        raw: {
+          ...raw,
+          views: [
+            {
+              schema: 'public',
+              name: 'vw_customer_lifetime_value',
+              comment: null,
+              columns: [
+                { name: 'customer_id', dataType: 'uuid', udtName: 'uuid', nullable: false, defaultExpr: null, comment: null, position: 1 },
+              ],
+              underlyingTables: [{ schema: 'public', name: 'invoices' }],
+              definition: 'SELECT id AS customer_id FROM invoices',
+            },
+          ],
+        },
+      });
+      const r = searchSchema({ query: 'customer lifetime value' }, ctx);
+      expect(r.matchedBy).toBe('words');
+      expect(r.hits.map((h) => h.ref)).toEqual([
+        'public.vw_customer_lifetime_value',
+        'public.vw_customer_lifetime_value.customer_id',
+      ]);
+    });
+
+    it('requires every word', async () => {
+      const ctx = await buildSchemaContext({ raw });
+      const r = searchSchema({ query: 'invoice zzzznotfound' }, ctx);
+      expect(r).toEqual({
+        query: 'invoice zzzznotfound',
+        matchedBy: 'words',
+        truncated: false,
+        hits: [],
+      });
+    });
+
+    it('reports the field that contains the most of the words', async () => {
+      const ctx = await buildSchemaContext({ raw });
+      // The name alone is the higher-scoring field, but only the COMMENT has both.
+      const r = searchSchema({ query: 'payments against', kinds: ['table'] }, ctx);
+      expect(r.matchedBy).toBe('words');
+      expect(r.hits.map((h) => h.ref)).toEqual(['billing.payments']);
+      expect(r.hits[0]!.matchedField).toBe('description');
+      expect(r.hits[0]!.snippet).toBe('Payments received against invoices.');
+    });
+
+    it('ranks, limits, and filters word hits like phrase hits', async () => {
+      const ctx = await buildSchemaContext({ raw });
+      const all = searchSchema({ query: 'the invoices' }, ctx);
+      expect(all.matchedBy).toBe('words');
+      expect(all.hits.length).toBeGreaterThan(2);
+      const scores = all.hits.map((h) => h.score);
+      expect(scores).toEqual([...scores].sort((a, b) => b - a));
+
+      const one = searchSchema({ query: 'the invoices', limit: 1 }, ctx);
+      expect(one.truncated).toBe(true);
+      expect(one.hits).toEqual(all.hits.slice(0, 1));
+
+      expect(searchSchema({ query: 'the invoices', schema: 'billing' }, ctx).hits).toEqual([]);
+      const refs = (schema?: string) =>
+        searchSchema({ query: 'invoices payments', schema }, ctx).hits.map((h) => h.ref);
+      expect(refs()).toEqual(expect.arrayContaining(['billing.payments', 'public.invoices']));
+      expect(refs('billing')).toEqual(['billing.payments']);
+
+      // The phrase is in a table's COMMENT, but only columns were asked for.
+      const columns = searchSchema({ query: 'customer invoices', kinds: ['column'] }, ctx);
+      expect(columns.matchedBy).toBe('words');
+      expect(columns.hits.map((h) => h.ref).sort()).toEqual([
+        'public.invoices.memo',
+        'public.invoices.total_amount',
+      ]);
+    });
+
+    it('leaves a query of one word, or of more than eight, to the phrase search', async () => {
+      const ctx = await buildSchemaContext({ raw });
+      const eight = 'customer amount memo column reconciliation finance investigated disputed';
+      const inMemo = searchSchema({ query: eight }, ctx);
+      expect(inMemo.matchedBy).toBe('words');
+      expect(inMemo.hits.map((h) => h.ref)).toEqual(['public.invoices.memo']);
+      // A repeated word is not counted twice.
+      expect(searchSchema({ query: `${eight} MEMO` }, ctx).hits).toEqual(inMemo.hits);
+
+      for (const query of [`${eight} further`, 'zzzznotfound', 'memo memo', '   ']) {
+        const r = searchSchema({ query }, ctx);
+        expect(r.matchedBy, query).toBe('phrase');
+        expect(r.hits, query).toEqual([]);
+      }
+    });
+
+    it('decides that two words are the same the way the search matches them', async () => {
+      // Case-insensitive matching treats U+017F (long s) as "s", and keeps U+0130
+      // (dotted capital I) apart from "i" + U+0307, which is what it lower-cases to.
+      const ctx = await buildSchemaContext({
+        raw: { ...raw, tables: [{ ...raw.tables[0]!, name: 'x_\u0130', comment: null, columns: [] }] },
+      });
+      for (const query of ['\u0130 i\u0307 x', 'i\u0307 \u0130 x']) {
+        expect(searchSchema({ query, kinds: ['table'] }, ctx).hits, query).toEqual([]);
+      }
+      for (const query of ['x \u0130', '\u0130 x']) {
+        expect(searchSchema({ query, kinds: ['table'] }, ctx).hits, query).toHaveLength(1);
+      }
+      expect(searchSchema({ query: 'statu\u017f status' }, ctx).matchedBy).toBe('phrase');
+      // A word contained in another is still a word of its own.
+      expect(searchSchema({ query: 'statu status' }, ctx).matchedBy).toBe('words');
+    });
+
+    it('leaves a query with a word of more than 200 characters to the phrase search', async () => {
+      const ctx = await buildSchemaContext({ raw });
+      expect(searchSchema({ query: `memo ${'x'.repeat(200)}` }, ctx).matchedBy).toBe('words');
+      const r = searchSchema({ query: `memo ${'x'.repeat(201)}` }, ctx);
+      expect(r.matchedBy).toBe('phrase');
+      expect(r.hits).toEqual([]);
+    });
+
+    it('does not fail on a huge word when the phrase search did not', async () => {
+      // The regex engine refuses the first word on its own ("regular expression too
+      // large"). It does not refuse the whole phrase as long as every text searched
+      // is Latin-1, as in this schema, because the phrase also has a character that
+      // is not. Such a query must still end with no hits, not with that error.
+      const ctx = await buildSchemaContext({ raw });
+      const r = searchSchema({ query: `${'x'.repeat(32768)} \u732b` }, ctx);
+      expect(r.matchedBy).toBe('phrase');
+      expect(r.hits).toEqual([]);
+    });
+  });
 });

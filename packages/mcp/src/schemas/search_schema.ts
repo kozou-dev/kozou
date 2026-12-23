@@ -18,8 +18,18 @@ export const searchSchemaMatchedField = z.enum([
 ]);
 export type SearchSchemaMatchedField = z.infer<typeof searchSchemaMatchedField>;
 
+/** Which search produced the hits. `phrase`: the whole query as one substring.
+ *  `words`: nothing in the requested schema and kinds contained the phrase, so
+ *  the hits are the objects that contain every word of it, in any order and in
+ *  any of their fields. A column also counts the words in the name of its table
+ *  or view, but has at least one of its own. */
+export const searchSchemaMatchedBy = z.enum(['phrase', 'words']);
+export type SearchSchemaMatchedBy = z.infer<typeof searchSchemaMatchedBy>;
+
 export const searchSchemaInputSchema = z.object({
-  /** Case-insensitive substring to search for. */
+  /** Case-insensitive text to search for: the whole query as one substring, and,
+   *  when nothing contains it and it has 2 to 8 distinct words (none longer than
+   *  200 characters), all its words. */
   query: z.string().min(1),
   /** Restrict to a single schema (matches the object's schema; a view's columns
    *  follow the view). Omitted ⇒ every introspected schema. */
@@ -39,17 +49,27 @@ export const searchSchemaHitSchema = z.object({
   ref: z.string(),
   /** Human label of the object (its `label`, or its name when unlabeled). */
   label: z.string(),
+  /** The field the snippet is from. When `matchedBy` is `words` it is the field
+   *  with the most of the words, so it need not contain all of them. */
   matchedField: searchSchemaMatchedField,
   /** The matching text, whitespace-collapsed and windowed around the match for
    *  long fields (elided with `…`). */
   snippet: z.string(),
-  /** Relevance score (field weight + match-quality bonus); higher is better.
+  /** Relevance score of the hit (field weight + match-quality bonus); higher is
+   *  better. When `matchedBy` is `words` it is the sum of each word's best match,
+   *  the name of a column's table or view included, so compare it only within one
+   *  response.
    *  Advisory ranking only — not a stable contract to compute against. */
   score: z.number(),
 });
 
 export const searchSchemaOutputSchema = z.object({
   query: z.string(),
+  /** Which search produced `hits`. With no hits, `phrase` means that only the
+   *  phrase was tried, and `words` that both searches were. The tool always
+   *  returns it. Optional here so that a response from an earlier version
+   *  still validates. */
+  matchedBy: searchSchemaMatchedBy.optional(),
   /** True when more objects matched than `limit` returned. */
   truncated: z.boolean(),
   hits: z.array(searchSchemaHitSchema),
