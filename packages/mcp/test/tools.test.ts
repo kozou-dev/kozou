@@ -992,17 +992,23 @@ describe('MCP search_schema (no DB)', () => {
       expect(searchSchema({ query: 'statu status' }, ctx).matchedBy).toBe('words');
     });
 
-    it('leaves a query with an overlong word to the phrase search', async () => {
+    it('leaves a query with a word of more than 200 characters to the phrase search', async () => {
       const ctx = await buildSchemaContext({ raw });
-      const word = (length: number) => 'x'.repeat(length);
-      expect(searchSchema({ query: `memo ${word(200)}` }, ctx).matchedBy).toBe('words');
-      // A pattern this long is refused by the regex engine once it is compiled
-      // for a text such as the second word here.
-      for (const query of [`memo ${word(201)}`, `${word(32768)} \u732b`]) {
-        const r = searchSchema({ query }, ctx);
-        expect(r.matchedBy).toBe('phrase');
-        expect(r.hits).toEqual([]);
-      }
+      expect(searchSchema({ query: `memo ${'x'.repeat(200)}` }, ctx).matchedBy).toBe('words');
+      const r = searchSchema({ query: `memo ${'x'.repeat(201)}` }, ctx);
+      expect(r.matchedBy).toBe('phrase');
+      expect(r.hits).toEqual([]);
+    });
+
+    it('does not fail on a huge word when the phrase search did not', async () => {
+      // The regex engine refuses the first word on its own ("regular expression too
+      // large"). It does not refuse the whole phrase as long as every text searched
+      // is Latin-1, as in this schema, because the phrase also has a character that
+      // is not. Such a query must still end with no hits, not with that error.
+      const ctx = await buildSchemaContext({ raw });
+      const r = searchSchema({ query: `${'x'.repeat(32768)} \u732b` }, ctx);
+      expect(r.matchedBy).toBe('phrase');
+      expect(r.hits).toEqual([]);
     });
   });
 });
