@@ -1,8 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
-import { parseDocument } from 'yaml';
 import { ZodError } from 'zod';
 import { uiHintsSchema, type UIHints } from './types/ui-hints.js';
+import { parseUIHintsYaml } from './uiHintsYaml.js';
 
 export class KozouUIHintsError extends Error {
   readonly filePath: string;
@@ -22,26 +22,23 @@ export class KozouUIHintsError extends Error {
 // By default the error message only includes the file basename.
 // The absolute path is kept on KozouUIHintsError.filePath; callers can decide
 // whether to surface it in debug logs. This prevents user-environment paths
-// from leaking through CLI / MCP error responses.
+// from leaking through CLI / MCP error responses. The report of a YAML mistake
+// does not repeat what the file says either (see uiHintsYaml.ts): the path may
+// name the wrong file.
 export async function loadUIHints(filePath: string): Promise<UIHints> {
   const content = await readFile(filePath, 'utf8');
   const fileLabel = basename(filePath);
 
-  const doc = parseDocument(content, { prettyErrors: true });
-  if (doc.errors.length > 0) {
-    const issues = doc.errors.map((e) => ({
-      path: '<yaml>',
-      message: e.message,
-      line: e.linePos?.[0]?.line,
-    }));
+  const parsed = parseUIHintsYaml(content, fileLabel);
+  if (!parsed.ok) {
     throw new KozouUIHintsError(
-      `YAML parse error (${fileLabel}): ${doc.errors.length} issue(s)`,
+      `YAML parse error (${fileLabel}): ${parsed.summary}`,
       filePath,
-      issues,
+      parsed.issues,
     );
   }
 
-  const json = doc.toJS();
+  const json = parsed.value;
   if (json === null || json === undefined) {
     return uiHintsSchema.parse({});
   }

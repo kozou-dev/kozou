@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { readFile, mkdtemp } from 'node:fs/promises';
+import { readFile, mkdtemp, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomBytes } from 'node:crypto';
@@ -146,5 +146,38 @@ describe('inspectCommand', () => {
     const call = spy.mock.calls[0]![0];
     expect(call.connection).toBe('postgres://test:test@localhost:5432/test');
     expect(call.schemas).toEqual(['public']);
+  });
+
+  // `uiHints.path` can name the wrong file, such as the config file itself. This
+  // command goes on without the hints, printing why, and `docs` and `codegen`
+  // do the same.
+  it.each([
+    [
+      'an alias with no anchor',
+      '*S3CR3T',
+      /^\[kozou inspect\] could not load UI hints: YAML parse error \(hints\.yaml\): an alias .* at line 3, column 13\n$/,
+    ],
+    ['a key turned into a string', '{{ S3CR3T }}', / at line 3, column 14 of hints\.yaml\n$/],
+  ])('prints nothing of a UI hints file with %s', async (_label, secret, says) => {
+    const dir = await makeTempDir();
+    const hints = join(dir, 'hints.yaml');
+    const config = join(dir, 'kozou.config.yaml');
+    await writeFile(hints, `auth:\n  jwt:\n    secret: ${secret}\n`, 'utf8');
+    await writeFile(config, `uiHints:\n  path: ${hints}\n`, 'utf8');
+
+    let printed = '';
+    vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
+      printed += String(chunk);
+      return true;
+    });
+    vi.spyOn(process, 'emitWarning').mockImplementation((warning) => {
+      printed += `${String(warning)}\n`;
+    });
+    const output = join(dir, 'schema.json');
+    await inspectCommand({ output, config });
+
+    expect(printed).toMatch(says);
+    expect(printed).not.toContain('S3CR3T');
+    expect(JSON.parse(await readFile(output, 'utf8')).tables[0].name).toBe('users');
   });
 });

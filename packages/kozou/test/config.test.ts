@@ -462,10 +462,11 @@ server:
       { bad: 'http://advertise.invalid/mcp/', offersAWayOut: true },
       { bad: 'http://advertise.invalid/api/mcp', offersAWayOut: true },
       { bad: 'not-a-url', offersAWayOut: true },
-      // These two only quote the value back, so there is nothing to check —
-      // listed so that a future example added to them is picked up here.
+      { bad: 'ftp://advertise.invalid/mcp', offersAWayOut: true },
+      { bad: 'user:pw@advertise.invalid/mcp', offersAWayOut: true },
+      // This one offers no address, so there is nothing to check — listed so
+      // that a future example added to it is picked up here.
       { bad: 'http://advertise.invalid/mcp?t=1', offersAWayOut: false },
-      { bad: 'ftp://advertise.invalid/mcp', offersAWayOut: false },
     ];
     for (const { bad, offersAWayOut } of cases) {
       const thrown = await captureConfigError({
@@ -481,10 +482,10 @@ server:
         .join(' ');
       // Any scheme, any case: a refusal offering `ftp://…` or `HTTP://…` is
       // precisely the failure this guards, so the scan must not skip the
-      // addresses it exists to catch. The refused value is echoed back for
-      // identification and is dropped by exact match — dropping everything on
-      // the input's host instead would hide a second, wrong address proposed
-      // alongside it.
+      // addresses it exists to catch. No refusal quotes the refused URL today;
+      // one that did would not be offering it, so it is dropped by exact match —
+      // dropping everything on the input's host instead would hide a second,
+      // wrong address proposed alongside it.
       const offered = (message.match(/[a-z][a-z\d+.-]*:\/\/[^\s"']+/gi) ?? [])
         // Prose punctuation, not part of the address a reader would copy: a
         // closing paren counts only when the address did not open one.
@@ -777,6 +778,26 @@ server:
       const messages = thrown.issues.map((i) => i.message).join('\n');
       expect(messages, bad).toContain('must be http or https');
       expect(messages, bad).not.toContain('bind-all');
+    }
+  });
+
+  it('does not quote what comes before the first colon of a value with no scheme', async () => {
+    // `new URL()` can read it as the protocol, lowercased. For `user:pw@host`
+    // the "protocol" is then the user name, and a token can be the user name.
+    for (const [bad, secrets] of [
+      ['s3cr3t-token:@mcp.example.com/mcp', ['s3cr3t-token']],
+      ['S3CR3T-USER:s3cr3t-pw@mcp.example.com/mcp', ['s3cr3t-user', 's3cr3t-pw']],
+    ] as const) {
+      const thrown = await captureConfigError({
+        skipFile: true,
+        env: {
+          DATABASE_URL: 'postgres://u:p@localhost:5432/x',
+          KOZOU_MCP_HTTP_ADVERTISED_URL: bad,
+        },
+      });
+      const text = [thrown.message, ...thrown.issues.map((i) => i.message)].join('\n');
+      expect(text, bad).toContain('must be http or https, written with the scheme');
+      for (const secret of secrets) expect(text.toLowerCase(), bad).not.toContain(secret);
     }
   });
 
@@ -1303,6 +1324,33 @@ auth:
       // The CLI prints only the top-level message, so the env var must be
       // named there (not just in the structured issues).
     ).rejects.toThrow(/KOZOU_UI_CLAIMS is not valid JSON/);
+  });
+
+  it('says where KOZOU_UI_CLAIMS stops being JSON, and never what it says there', async () => {
+    // Some of the parser's messages quote the value, some give a place, and some
+    // do neither. The last value imitates a place inside the part that is quoted.
+    for (const [bad, place] of [
+      ['S3CR3TVALUE', ''],
+      ['{"api_key": S3CR3TVALUE}', ''],
+      ['{"api_key":"S3CR3TVALUE","n":1,}', ' at line 1, column 32'],
+      ['{\n  "api_key":"S3CR3TVALUE"\n  "n":1}', ' at line 3, column 3'],
+      ['S(line 1 column 7)', ''],
+    ] as const) {
+      const thrown = await captureConfigError({
+        skipFile: true,
+        env: {
+          DATABASE_URL: 'postgres://u:p@h:5432/db',
+          KOZOU_JWT_SECRET: 'env-secret',
+          KOZOU_UI_CLAIMS: bad,
+        },
+      });
+      const detail =
+        `KOZOU_UI_CLAIMS is not valid JSON${place}. Names and text values go in double quotes, ` +
+        'with no comma after the last one, e.g. {"tenant_id":"acme"}.';
+      expect(thrown.message, bad).toBe(`Invalid kozou config: ${detail}`);
+      expect(thrown.issues, bad).toEqual([{ path: 'auth.ui.claims', message: detail }]);
+      expect(thrown, bad).not.toHaveProperty('cause');
+    }
   });
 
   it('fails loudly when KOZOU_UI_CLAIMS is JSON but not an object', async () => {
