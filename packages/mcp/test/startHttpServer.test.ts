@@ -1013,6 +1013,18 @@ describe('startHttpServer advertisedUrl startup refusals', () => {
       }),
     ).rejects.toThrow(/must be an http\(s\) URL/);
   });
+
+  // With no scheme, what comes before the first colon can parse as the protocol:
+  // the user name, for `user:pw@host/mcp`.
+  it('does not quote a user name that parses as the protocol', async () => {
+    const attempt = startHttpServer(cache(), {
+      port: 0,
+      host: '127.0.0.1',
+      advertisedUrl: 's3cr3t-user:s3cr3t-pw@mcp.example.com/mcp',
+    });
+    await expect(attempt).rejects.toThrow(/must be an http\(s\) URL, written with the scheme/);
+    await expect(attempt).rejects.not.toThrow(/s3cr3t/);
+  });
 });
 
 describe('startHttpServer guard startup line', () => {

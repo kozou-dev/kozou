@@ -282,7 +282,13 @@ function resolveAdvertisedUrl(
     throw new Error(`${prefix} advertisedUrl is not an absolute URL.`);
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new Error(`${prefix} advertisedUrl must be an http(s) URL, got ${parsed.protocol}.`);
+    // The protocol is not quoted: a value with no scheme can parse too, and its
+    // "protocol" is then whatever comes before the first ":" — the user name,
+    // for `user:pw@host/mcp`, which can be a token.
+    throw new Error(
+      `${prefix} advertisedUrl must be an http(s) URL, written with the scheme ` +
+        '(http:// or https://).',
+    );
   }
   if (parsed.search !== '' || parsed.hash !== '') {
     throw new Error(

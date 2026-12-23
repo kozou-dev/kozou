@@ -264,16 +264,17 @@ const mcpHttpServerSchema = z
       });
       return;
     }
-    // First, because a value with no scheme still parses — `localhost:4334/mcp`
-    // reads as scheme `localhost:` with an empty host — and the predicate below
-    // would call that empty host bind-all. This refusal quotes the protocol
-    // alone, never the password (for `user:pw@host/mcp` the "protocol" is the
-    // user name).
+    // First, because a value with no scheme can still parse —
+    // `localhost:4334/mcp` reads as scheme `localhost:` with an empty host — and
+    // the predicate below would call that empty host bind-all. The protocol is
+    // not quoted: in such a value it is whatever comes before the first ":",
+    // which for `user:pw@host/mcp` is the user name, and that can be a token.
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
       ctx.addIssue({
         code: 'custom',
         message:
-          `server.mcp.http.advertisedUrl must be http or https, got ${parsed.protocol}. ` +
+          'server.mcp.http.advertisedUrl must be http or https, written with the scheme, e.g. ' +
+          `http://localhost:4334${MCP_HTTP_PATH}. ` +
           'It is the URL an MCP client registers for the Streamable HTTP transport.',
         path: ['advertisedUrl'],
       });
@@ -1042,8 +1043,15 @@ function parseUiClaimsEnv(raw: string): Record<string, unknown> {
   try {
     parsed = JSON.parse(raw);
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    const detail = `KOZOU_UI_CLAIMS is not valid JSON: ${message}`;
+    // The parser's message is not repeated: it can quote the value, and a claim
+    // can be a secret. Only the place is taken from it. The messages that quote
+    // end in "is not valid JSON" and give no place, so the value cannot supply
+    // one.
+    const at = err instanceof Error ? /\(line (\d+) column (\d+)\)$/.exec(err.message) : null;
+    const place = at === null ? '' : ` at line ${at[1]}, column ${at[2]}`;
+    const detail =
+      `KOZOU_UI_CLAIMS is not valid JSON${place}. Names and text values go in double quotes, ` +
+      'with no comma after the last one, e.g. {"tenant_id":"acme"}.';
     throw new KozouConfigError(`Invalid kozou config: ${detail}`, null, [
       { path: 'auth.ui.claims', message: detail },
     ]);

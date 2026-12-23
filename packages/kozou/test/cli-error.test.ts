@@ -96,7 +96,7 @@ describe('formatCliError', () => {
   it('does not repeat an issue the message already states', () => {
     // Several error sites duplicate their detail into the message so consumers
     // that only report the message stay useful; printing both would stutter.
-    const detail = 'KOZOU_UI_CLAIMS is not valid JSON: Unexpected end of JSON input';
+    const detail = 'KOZOU_UI_CLAIMS must be a JSON object, e.g. {"tenant_id":"acme"}.';
     const err = new KozouConfigError(`Invalid kozou config: ${detail}`, null, [
       { path: 'auth.ui.claims', message: detail },
     ]);
@@ -326,6 +326,29 @@ describe('the CLI entry point, run as a process', () => {
       expect(run.status).toBe(1);
       expect(run.stderr).toContain('advertisedUrl must not carry a query or fragment');
       expect(run.stderr + run.stdout).not.toContain('s3cr3t-token');
+    });
+
+    // With no scheme, what comes before the first colon can parse as the protocol.
+    it('refuses an advertisedUrl with a user name and no scheme without printing it, exit 1', async () => {
+      const url = 's3cr3t-user:s3cr3t-pw@mcp.example.com/mcp';
+      for (const run of [
+        runInspect(await httpConfig([`      advertisedUrl: "${url}"`])),
+        runInspect(await writeConfig(DB), { KOZOU_MCP_HTTP_ADVERTISED_URL: url }),
+      ]) {
+        expect(run.status).toBe(1);
+        expect(run.stderr).toContain('advertisedUrl must be http or https, written with the scheme');
+        expect(run.stderr + run.stdout).not.toContain('s3cr3t');
+      }
+    });
+
+    it('refuses a KOZOU_UI_CLAIMS that is not JSON without printing it, exit 1', async () => {
+      const run = runInspect(await writeConfig(DB), {
+        KOZOU_JWT_SECRET: 'cli-error-test-secret-0123456789abcdef',
+        KOZOU_UI_CLAIMS: '{"api_key": s3cr3t}',
+      });
+      expect(run.status).toBe(1);
+      expect(run.stderr).toContain('KOZOU_UI_CLAIMS is not valid JSON');
+      expect(run.stderr + run.stdout).not.toContain('s3cr3t');
     });
 
     it('refuses an allowedHosts entry carrying one, by index, without printing it, exit 1', async () => {
