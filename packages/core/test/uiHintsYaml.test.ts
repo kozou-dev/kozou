@@ -24,9 +24,12 @@ const secret = (value: string): string => `${DB}auth:\n  jwt:\n    secret: ${val
 type Outcome = { error?: KozouUIHintsError; warnings: string[]; reported: string };
 
 // `reported` is all that a logger could print: hidden fields and nested errors
-// of what was thrown, and every argument of each warning.
+// of what was thrown, and every argument of each warning. The path of the
+// temporary folder is replaced: the error carries it, and its random name can
+// contain two characters of the marker in a row.
 async function load(content: string): Promise<Outcome> {
-  const file = join(await mkdtemp(join(tmpdir(), 'kozou-ui-hints-')), FILE);
+  const dir = await mkdtemp(join(tmpdir(), 'kozou-ui-hints-'));
+  const file = join(dir, FILE);
   await writeFile(file, content, 'utf8');
   const spy = vi.spyOn(process, 'emitWarning').mockImplementation(() => undefined);
   const error = await loadUIHints(file).then(
@@ -34,7 +37,10 @@ async function load(content: string): Promise<Outcome> {
     (e: unknown) => e as KozouUIHintsError,
   );
   const warnings = spy.mock.calls.map(([message]) => String(message));
-  const reported = inspect([error, spy.mock.calls], { showHidden: true, depth: Infinity });
+  const reported = inspect([error, spy.mock.calls], {
+    showHidden: true,
+    depth: Infinity,
+  }).replaceAll(dir, '<dir>');
   spy.mockRestore();
   return { error, warnings, reported };
 }
