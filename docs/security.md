@@ -16,10 +16,16 @@ The concrete sources that reach the AI are:
 
 | Source | Path | Example |
 |---|---|---|
-| `COMMENT ON TABLE/COLUMN/VIEW` body | MCP `describe_table` / `describe_view` / `get_concept_context` (`description` / `aiDescription`) | "Inventory items available for sale" / "@ai: prefer vw_inventory_for_sale" |
+| `COMMENT ON TABLE/COLUMN/VIEW` body, materialized views included | MCP `describe_table` / `describe_view` / `get_concept_context` (`description`, plus its `@ai:` and `@policy:` lines in fields of their own) | "Inventory items available for sale" / "@ai: prefer vw_inventory_for_sale" |
+| `COMMENT ON TABLE/VIEW` body, for many objects in one call | MCP `list_tables` (`description`) and `list_views` (`purpose`, its first paragraph) for one schema, `list_concepts` (`description`) for every introspected schema | "Inventory items available for sale" |
+| `@example:` blocks in a view's COMMENT | MCP `get_concept_context` (`exampleQueries`) | "Items for sale by store" / `SELECT ...` |
+| `COMMENT ON CONSTRAINT` of a foreign key | MCP `describe_table` (`relations[].meaning`), `get_concept_context` (`joinSuggestions[].purpose`) | "Store that holds the item" |
+| `COMMENT ON FUNCTION` body of a function exposed as an RPC action | MCP `describe_functions` (`description`, `aiDescription`, `policy`, its first line as `label`, and its `@arg:` hints as `args[].relation` / `args[].widget`) | "Mark an item as sold" |
 | `pg_get_viewdef()` SQL definition | MCP `describe_view` (`definition`) | `SELECT ... FROM inventory_items WHERE ...` |
 | `CHECK` constraint expressions | MCP `describe_table` (`checkConstraints`) | `status = ANY (ARRAY['for_sale'::text, ...])` |
-| Table / column / view names | MCP `qualifiedName` / `label` on every tool | `inventory_items`, `vw_inventory_for_sale` |
+| Column defaults, and the values of an enum or of a `CHECK` list | MCP `describe_table` / `describe_view` (`defaultExpr`, `enumValues`), `describe_functions` (`args[].enumValues`) | `'for_sale'::text` |
+| Table / column / view / function names | MCP `qualifiedName` / `label` on every tool | `inventory_items`, `vw_inventory_for_sale` |
+| Any matching name, COMMENT text on a table, column, view, or exposed function, or enum value | MCP `search_schema` (`snippet`, and the `label` of every hit) | "…available for sale…" |
 
 ### Risk: Prompt Injection via COMMENT
 
@@ -41,6 +47,50 @@ situations can enable prompt injection:
 4. **Environments without an audit log on schema edits**: an attacker
    tampers with COMMENT text briefly and the change persists.
 
+### Risk: disclosure of what the COMMENTs say
+
+This one needs no attacker. The text in the table above goes to the AI client,
+and a client that uses a hosted model passes it on to that model's provider.
+Kozou does not look for names, contact details, or credentials in it, and does
+not hide them. A COMMENT written as a note to colleagues ("ask Jane Doe before
+changing this", "added for Example Corp") can therefore reach the provider with
+an agent's first tool call. Table rows are not part of this: the tools in that
+table never read them.
+
+- **Write a COMMENT as text that leaves the organization.** Keep names of real
+  people and customers, contact details, credentials, and incident details out
+  of it. The same goes for literals in view definitions, `CHECK` constraints,
+  and column defaults.
+- **Check what is already there.** `kozou inspect` prints the schema context
+  that the MCP tools of `kozou mcp` and `kozou dev` answer from, so you can
+  search it before you connect an agent:
+
+  ```bash
+  kozou inspect | grep -n 'Example'
+  ```
+
+  Search for one word at a time. A line break inside a COMMENT is printed as
+  `\n`, and repeated spaces are kept, so a phrase can be there and not be found.
+  The output is not exactly what the tools return:
+  - A function that is exposed only because `api.rpc` allows it (`allowDefiner` /
+    `allowPublicExecute`) is missing. Read the COMMENTs of the functions you
+    list there separately.
+  - With `introspection.respectPrivileges`, the tools also return the name of
+    the role and what it may do, which `kozou inspect` does not print.
+  - The standalone `kozou-mcp` command does not read `kozou.config.yaml`. It
+    connects to `KOZOU_DATABASE_URL` and introspects the `public` schema, so
+    give `kozou inspect` the same database and include `public` in
+    `database.schemas`.
+- **Correct it in the database**, with `COMMENT ON ...`. The MCP server serves
+  the new text once its schema cache expires: after one minute, unless you
+  changed `cache.ttlMs` (`KOZOU_CACHE_TTL_MS` for the standalone `kozou-mcp`).
+  What an agent has already read cannot be taken back.
+- **Keep an object that should not be described out of the introspected
+  schemas**: in a schema that `database.schemas` does not list or, for the
+  standalone `kozou-mcp`, in any schema but `public`. The tools then do not
+  describe it. A view in an introspected schema that selects from it still shows
+  its name, in the view's definition.
+
 ## Mitigation: prompt injection
 
 Kozou ships **no built-in mitigation for the prompt-injection risk above** — keeping
@@ -51,8 +101,16 @@ below.) The baseline assumptions are:
 
 - **Kozou trusts every principal who can edit the DB schema**
   (single-tenant / internal use).
-- The MCP server only ever reads from the database referenced by
-  `KOZOU_DATABASE_URL`; it sets `SET TRANSACTION READ ONLY`.
+- The MCP server reads the schema in a transaction that is `READ ONLY`, from
+  `database.url` for `kozou mcp` and `kozou dev`, or from `KOZOU_DATABASE_URL`
+  for the standalone `kozou-mcp`. The `list_*` / `describe_*` /
+  `get_concept_context` / `search_schema` tools answer from that reading.
+- The one MCP tool that can change data is `call`, which is off by default. When
+  you enable execution, it runs the exposed functions
+  (`server.mcp.execution.allow` can narrow them) under the execution role you
+  configure or, in OAuth mode, under the role in the verified token. A
+  `SECURITY DEFINER` function that you allow through `api.rpc.allowDefiner` runs
+  with the privileges of its owner, not of that role.
 - Keeping malicious COMMENT text out of the schema is the DB
   administrator's responsibility.
 
@@ -133,6 +191,8 @@ future change adds or removes the mitigations above.
   discouraged.**
 - **Evaluate the risk that malicious COMMENT text could influence the
   AI agent's behaviour before deploying to production.**
+- **Treat COMMENT text as published to the AI client you connect, and to
+  the provider of its model.** Check it before you connect one.
 
 ## Related documentation
 

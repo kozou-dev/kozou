@@ -133,7 +133,11 @@ const TOOL_DEFINITIONS = [
   },
   {
     name: 'get_concept_context',
-    description: 'Return related tables + recommended query path for the given concept',
+    description:
+      'Return related tables + recommended query path for the given concept. ' +
+      'Kozou does not run these queries: `preferredQuerySource` and ' +
+      '`exampleQueries` are for your own SQL connection, if you have one that can ' +
+      'read these objects.',
     inputSchema: {
       type: 'object',
       properties: { name: { type: 'string', description: 'Matches the VIEW name' } },
