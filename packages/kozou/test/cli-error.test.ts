@@ -250,7 +250,11 @@ describe('the CLI entry point, run as a process', () => {
       );
     }
 
-    async function oauthConfig(resource: string, issuer: string): Promise<string> {
+    async function oauthConfig(
+      resource: string,
+      issuer: string,
+      key = 'secret: cli-error-test-secret-0123456789abcdef',
+    ): Promise<string> {
       return writeConfig([
         'database:',
         '  url: postgres://u:p@db:5432/app',
@@ -262,9 +266,25 @@ describe('the CLI entry point, run as a process', () => {
         '        authorizationServers:',
         `          - ${issuer}`,
         '        jwt:',
-        '          secret: cli-error-test-secret-0123456789abcdef',
+        `          ${key}`,
       ]);
     }
+
+    // It used to be found only once the server was listening, by a rejection
+    // that nothing caught, and Node.js printed the whole line of the key.
+    it('refuses a jwt.publicKey that cannot be one without printing it, exit 1', async () => {
+      const run = runMcpHttp(
+        await oauthConfig(
+          'https://mcp.example.com/mcp',
+          'https://as.example.com',
+          `publicKey: ${PASSWORD}`,
+        ),
+      );
+      expect(run.status).toBe(1);
+      expect(run.stderr).toContain('@kozou/mcp auth: jwt.publicKey is neither a PEM public key nor JSON');
+      expect(run.stderr).not.toContain('listening');
+      expect(run.stderr + run.stdout).not.toContain(PASSWORD);
+    });
 
     it('refuses one in auth.resource without printing it, exit 1', async () => {
       const run = runMcpHttp(

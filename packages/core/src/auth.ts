@@ -218,7 +218,7 @@ export function createAuthenticator(
     ? Promise.resolve(createRemoteJWKSet(new URL(jwt.jwksUri as string)))
     : (hasSecret
         ? Promise.resolve(new TextEncoder().encode(jwt.secret))
-        : importPublicKey(jwt.publicKey as string, algorithms[0] ?? 'RS256')
+        : importPublicKey(jwt.publicKey as string, algorithms[0] ?? 'RS256', errorContext)
       ).then((key): JWTVerifyGetKey => () => Promise.resolve(key));
 
   return {
@@ -308,15 +308,33 @@ function extractBearer(header: string | undefined): string | undefined {
   return token.length > 0 ? token : undefined;
 }
 
-async function importPublicKey(
+// Not `async`: a value that cannot be a key has to make createAuthenticator
+// throw, before the server that uses the key listens. As a rejection it would
+// come after, with nothing to catch it.
+function importPublicKey(
   publicKey: string,
   algorithm: JwtAlgorithm,
+  errorContext: string,
 ): Promise<CryptoKey | Uint8Array> {
   const trimmed = publicKey.trim();
-  if (trimmed.startsWith('-----BEGIN')) {
+  // The only PEM that importSPKI reads. A private key or a certificate is
+  // refused below, with the other values that cannot be a public key.
+  if (trimmed.startsWith('-----BEGIN PUBLIC KEY-----')) {
     return importSPKI(trimmed, algorithm);
   }
-  return importJWK(JSON.parse(trimmed) as Record<string, unknown>, algorithm);
+  let jwk: Record<string, unknown>;
+  try {
+    jwk = JSON.parse(trimmed) as Record<string, unknown>;
+  } catch {
+    // The parser's error is not passed on. Its message quotes the value, and
+    // Node.js prints the whole line of it if the error is never caught.
+    throw new Error(
+      `${errorContext}: jwt.publicKey is neither a PEM public key nor JSON. Give the key ` +
+        'itself, as PEM (from -----BEGIN PUBLIC KEY----- to -----END PUBLIC KEY-----) or as a ' +
+        'JWK, e.g. {"kty":"RSA","n":"...","e":"AQAB"}.',
+    );
+  }
+  return importJWK(jwk, algorithm);
 }
 
 /** How to name an unusable claim value in a refusal: by shape, never by value.

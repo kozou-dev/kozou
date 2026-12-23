@@ -8,6 +8,7 @@ import { fetchViews } from './views.js';
 import { fetchEnums } from './enums.js';
 import { fetchFunctions } from './functions.js';
 import { fetchAndAttachPrivileges } from './privileges.js';
+import { describeWithoutQuoting, namesAreSafeToQuote } from './connectionString.js';
 import { KozouIntrospectError, runQuery } from './errors.js';
 import { filterTables, filterViews, pruneDanglingForeignKeys } from './filter.js';
 
@@ -38,6 +39,18 @@ function isPgErrorLike(value: unknown): value is PgErrorLike {
   return typeof value === 'object' && value !== null;
 }
 
+/** The error to report instead of `err`, when `err` can repeat a password. */
+function withoutQuoting(
+  err: unknown,
+  { connectionString }: ClientConfig,
+): KozouIntrospectError | undefined {
+  // `pg` ignores an empty string, as it does a missing one.
+  if (!connectionString || namesAreSafeToQuote(connectionString)) return undefined;
+  const code = isPgErrorLike(err) ? err.code : undefined;
+  // No `cause`: a logger that prints the whole error prints it too.
+  return new KozouIntrospectError(describeWithoutQuoting(code), { pgErrorCode: code });
+}
+
 async function fetchExistingSchemas(client: Client, schemas: string[]): Promise<string[]> {
   const rows = await runQuery<{ schema_name: string }>(
     client,
@@ -58,11 +71,19 @@ export async function introspect(opts: IntrospectOptions): Promise<RawIntrospect
       : { ...opts.connection };
   const clientConfig: ClientConfig = { ...baseConfig, statement_timeout: timeoutMs };
 
-  const client = new PgClient(clientConfig);
+  // Reads the connection string, so it can throw as well.
+  let client: Client;
+  try {
+    client = new PgClient(clientConfig);
+  } catch (err) {
+    throw withoutQuoting(err, baseConfig) ?? err;
+  }
 
   try {
     await client.connect();
   } catch (err) {
+    const unquoted = withoutQuoting(err, baseConfig);
+    if (unquoted !== undefined) throw unquoted;
     const pgErr = isPgErrorLike(err) ? err : {};
     throw new KozouIntrospectError(
       `Failed to connect to PostgreSQL: ${pgErr.message ?? String(err)}`,

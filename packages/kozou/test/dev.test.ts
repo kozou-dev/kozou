@@ -804,6 +804,28 @@ describe('describeApiAuth', () => {
     expect(line).not.toContain('hunter2');
     expect(line).not.toContain('tok-123');
   });
+
+  // With no scheme, "user:" parses as the scheme and the rest as the path.
+  it.each(['user:hunter2@idp.example/tok-123/jwks', 'ftp://user:hunter2@idp.example/tok-123/jwks'])(
+    'shows nothing of a JWKS URL that is not http(s): %s',
+    (jwksUri) => {
+      expect(describeApiAuth({ jwt: { jwksUri } })).toBe('JWKS (<not an http(s) URL>)');
+    },
+  );
+
+  // Each parses with part of the credential in the port, the path or the host.
+  it.each([
+    'https://user:12/hunter2@idp.example/jwks',
+    'https://user:12\\hunter2@idp.example/jwks',
+    'https://user:12?hunter2@idp.example/jwks',
+    'https://user:12#hunter2@idp.example/jwks',
+    'https://idp.example/jwks&token=hunter2',
+    'https://idp.example&token=hunter2',
+  ])('shows nothing of a JWKS URL that a mistake may have moved a credential in: %s', (jwksUri) => {
+    expect(describeApiAuth({ jwt: { jwksUri } })).toBe(
+      'JWKS (<not shown: an "@" or "=" in the URL may be part of a credential>)',
+    );
+  });
 });
 
 describe('classifyAdminUiExposure', () => {
