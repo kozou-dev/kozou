@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { inspect } from 'node:util';
 import { CompactSign, SignJWT, generateKeyPair, exportSPKI, exportJWK } from 'jose';
 import {
   createAuthenticator,
@@ -31,6 +32,9 @@ async function sign(payload: Record<string, unknown>, opts: SignOpts = {}): Prom
   if (opts.aud !== undefined) jwt = jwt.setAudience(opts.aud);
   return jwt.sign(opts.key ?? secretKey);
 }
+
+const pem = (label: string, body: string): string =>
+  `-----BEGIN ${label}-----\n${body}\n-----END ${label}-----`;
 
 const hs = (extra: Partial<AuthConfig> = {}): AuthConfig => ({ jwt: { secret: SECRET }, ...extra });
 
@@ -68,6 +72,29 @@ describe('createAuthenticator — config validation', () => {
     expect(() =>
       createAuthenticator({ jwt: { secret: 's', jwksUri: 'https://idp.example/jwks' } }),
     ).toThrow(/exactly one/);
+  });
+  // Thrown here and not as a rejection: with the server already listening,
+  // nothing would catch that, and Node.js can print the whole line of the key.
+  it.each([
+    ['the key without its PEM lines', 's3cr3tMIIBIjANBgkq'],
+    ['JSON with a mistake in it', '{"kty":"RSA","n":"s3cr3t","e":"AQAB",}'],
+    ['a private key', pem('PRIVATE KEY', 's3cr3t')],
+    ['a PKCS#1 public key', pem('RSA PUBLIC KEY', 's3cr3t')],
+    ['a certificate', pem('CERTIFICATE', 's3cr3t')],
+  ])('throws for a publicKey that cannot be one, without quoting it: %s', (_label, publicKey) => {
+    let thrown: unknown;
+    try {
+      createAuthenticator({ jwt: { publicKey } }, '@kozou/mcp auth');
+    } catch (err) {
+      thrown = err;
+    }
+    expect(thrown).toBeInstanceOf(Error);
+    expect((thrown as Error).message).toBe(
+      '@kozou/mcp auth: jwt.publicKey is neither a PEM public key nor JSON. Give the key ' +
+        'itself, as PEM (from -----BEGIN PUBLIC KEY----- to -----END PUBLIC KEY-----) or as a ' +
+        'JWK, e.g. {"kty":"RSA","n":"...","e":"AQAB"}.',
+    );
+    expect(inspect(thrown, { showHidden: true })).not.toContain('s3cr3t');
   });
   it('accepts jwksUri as the sole key source', () => {
     expect(() =>

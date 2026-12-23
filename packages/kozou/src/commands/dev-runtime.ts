@@ -269,10 +269,20 @@ export function buildAdminUiEnv(
 // written to a log: userinfo (https://user:pass@host/...), query (?token=...)
 // and fragment. Keeps scheme + host + path, which is enough to recognize
 // the endpoint.
+//
+// A mistake can move a credential to where it would be kept, so then nothing is.
+// With the scheme left off, `user:pw@host/path` parses with "user:" as the scheme
+// and the rest as the path. In `https://user:12/34@host/path` the host is `user`,
+// and in `https://host/path&token=...` the token is in the path.
 function redactUrlForLog(raw: string): string {
   try {
     const url = new URL(raw);
-    return `${url.origin}${url.pathname}`;
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return '<not an http(s) URL>';
+    const kept = `${url.origin}${url.pathname}`;
+    if (/[@=]/.test(kept) || `${url.search}${url.hash}`.includes('@')) {
+      return '<not shown: an "@" or "=" in the URL may be part of a credential>';
+    }
+    return kept;
   } catch {
     return '<invalid URL>';
   }
