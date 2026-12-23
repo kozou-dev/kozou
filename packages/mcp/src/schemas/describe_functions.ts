@@ -2,8 +2,8 @@ import { z } from 'zod';
 
 // describe_functions (issue #103): return the signature +
 // COMMENT of every exposed RPC function so an AI agent knows what business
-// actions it can take and how to call them. No input (like list_concepts);
-// rejects extra fields. The agent's advisory metadata (`@ai` / `@policy`) is
+// actions it can take and how to call them. No input; rejects extra
+// fields. The agent's advisory metadata (`@ai` / `@policy`) is
 // surfaced verbatim so the schema author can warn about side effects.
 
 export const describeFunctionsInputSchema = z.strictObject({});
