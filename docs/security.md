@@ -17,15 +17,15 @@ The concrete sources that reach the AI are:
 | Source | Path | Example |
 |---|---|---|
 | `COMMENT ON TABLE/COLUMN/VIEW` body, materialized views included | MCP `describe_table` / `describe_view` / `get_concept_context` (`description`, plus its `@ai:` and `@policy:` lines in fields of their own) | "Inventory items available for sale" / "@ai: prefer vw_inventory_for_sale" |
-| `COMMENT ON TABLE/VIEW` body, for many objects in one call | MCP `list_tables` (`description`) and `list_views` (`purpose`, its first paragraph) for one schema, `list_concepts` (`description`) for every introspected schema | "Inventory items available for sale" |
+| `COMMENT ON TABLE/VIEW` body, for many objects in one call | MCP `list_tables` (`description`) and `list_views` (`purpose`, its first paragraph) for one schema, `list_concepts` (`description`) for every introspected schema; none of it when the call asks for `detail: "names"` | "Inventory items available for sale" |
 | `@example:` blocks in a view's COMMENT | MCP `get_concept_context` (`exampleQueries`) | "Items for sale by store" / `SELECT ...` |
 | `COMMENT ON CONSTRAINT` of a foreign key | MCP `describe_table` (`relations[].meaning`), `get_concept_context` (`joinSuggestions[].purpose`) | "Store that holds the item" |
 | `COMMENT ON FUNCTION` body of a function exposed as an RPC action | MCP `describe_functions` (`description`, `aiDescription`, `policy`, its first line as `label`, and its `@arg:` hints as `args[].relation` / `args[].widget`) | "Mark an item as sold" |
 | `pg_get_viewdef()` SQL definition | MCP `describe_view` (`definition`) | `SELECT ... FROM inventory_items WHERE ...` |
 | `CHECK` constraint expressions | MCP `describe_table` (`checkConstraints`) | `status = ANY (ARRAY['for_sale'::text, ...])` |
 | Column defaults, and the values of an enum or of a `CHECK` list | MCP `describe_table` / `describe_view` (`defaultExpr`, `enumValues`), `describe_functions` (`args[].enumValues`) | `'for_sale'::text` |
-| Table / column / view / function names | MCP `qualifiedName` / `label` on every tool | `inventory_items`, `vw_inventory_for_sale` |
-| Any matching name, COMMENT text on a table, column, view, or exposed function, or enum value | MCP `search_schema` (`snippet`, and the `label` of every hit) | "…available for sale…" |
+| Table / column / view / function names | Every tool in this table, in fields such as `qualifiedName`, `name`, `label`, and `ref` | `inventory_items`, `vw_inventory_for_sale` |
+| Any matching name, enum value, or COMMENT text on a table, column, view, or exposed function (`@example:` blocks are not searched) | MCP `search_schema` (`snippet`: a name, label, or value whole, or an excerpt of a COMMENT around the match; and the `label` and `ref` of every hit) | "…available for sale…" |
 
 ### Risk: Prompt Injection via COMMENT
 
@@ -81,6 +81,10 @@ table never read them.
     connects to `KOZOU_DATABASE_URL` and introspects the `public` schema, so
     give `kozou inspect` the same database and include `public` in
     `database.schemas`.
+- **Do not count on the short answers to hold text back.** `detail: "names"` on
+  the list tools, and the excerpts of `search_schema`, make a response smaller.
+  The caller chooses them, not a setting on the server, and a client that can
+  call these tools can also call the ones that return the whole text.
 - **Correct it in the database**, with `COMMENT ON ...`. The MCP server serves
   the new text once its schema cache expires: after one minute, unless you
   changed `cache.ttlMs` (`KOZOU_CACHE_TTL_MS` for the standalone `kozou-mcp`).
