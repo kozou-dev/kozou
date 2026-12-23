@@ -29,5 +29,15 @@ export const listTablesOutputSchema = z.object({
   ),
 });
 
+/** The output for `detail: 'names'`. */
+export const listTablesNamesOutputSchema = z.object({
+  sourceSchemas: z.array(z.string()),
+  outOfScope: z.boolean(),
+  tables: z.array(z.object({ qualifiedName: z.string() })),
+});
+
 export type ListTablesInput = z.infer<typeof listTablesInputSchema>;
+/** Input that selects `ListTablesNamesOutput`. */
+export type ListTablesNamesInput = ListTablesInput & { detail: 'names' };
 export type ListTablesOutput = z.infer<typeof listTablesOutputSchema>;
+export type ListTablesNamesOutput = z.infer<typeof listTablesNamesOutputSchema>;

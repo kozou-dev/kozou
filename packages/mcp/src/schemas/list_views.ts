@@ -21,5 +21,15 @@ export const listViewsOutputSchema = z.object({
   ),
 });
 
+/** The output for `detail: 'names'`. */
+export const listViewsNamesOutputSchema = z.object({
+  sourceSchemas: z.array(z.string()),
+  outOfScope: z.boolean(),
+  views: z.array(z.object({ qualifiedName: z.string() })),
+});
+
 export type ListViewsInput = z.infer<typeof listViewsInputSchema>;
+/** Input that selects `ListViewsNamesOutput`. */
+export type ListViewsNamesInput = ListViewsInput & { detail: 'names' };
 export type ListViewsOutput = z.infer<typeof listViewsOutputSchema>;
+export type ListViewsNamesOutput = z.infer<typeof listViewsNamesOutputSchema>;

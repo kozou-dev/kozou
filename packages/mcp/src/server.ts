@@ -49,11 +49,21 @@ const TOOL_DEFINITIONS = [
       '`sourceSchemas` (the introspected schemas) and `outOfScope` (true when ' +
       'the requested schema was not introspected), so an empty `tables` for an ' +
       'out-of-scope schema is distinguishable from an in-scope empty one. The ' +
-      'introspected set is configured when the schema is built, not per call.',
+      'introspected set is configured when the schema is built, not per call. ' +
+      'The full list carries every table’s whole description, which is long on a ' +
+      'schema with many tables: start with `detail: "names"`, or with ' +
+      'search_schema to find tables by topic, then describe_table the ones you need.',
     inputSchema: {
       type: 'object',
       properties: {
         schema: { type: 'string', description: 'Target schema (default: public)' },
+        detail: {
+          type: 'string',
+          enum: ['full', 'names'],
+          description:
+            '"names" returns only each table’s qualifiedName; "full" (default) adds its ' +
+            'label, description, and row-count estimate',
+        },
       },
     },
   },
@@ -72,10 +82,22 @@ const TOOL_DEFINITIONS = [
       'List views with their labels and purposes. Also returns `sourceSchemas` ' +
       '(the introspected schemas) and `outOfScope` (true when the requested ' +
       'schema was not introspected), so an empty `views` for an out-of-scope ' +
-      'schema is distinguishable from an in-scope empty one.',
+      'schema is distinguishable from an in-scope empty one. Every view is also a ' +
+      'concept: when `sourceSchemas` has one schema, list_concepts returns these ' +
+      'same views, so one of the two calls is enough. When it has several, this ' +
+      'tool lists one of them per call, with schema-qualified names.',
     inputSchema: {
       type: 'object',
-      properties: { schema: { type: 'string', description: 'Target schema (default: public)' } },
+      properties: {
+        schema: { type: 'string', description: 'Target schema (default: public)' },
+        detail: {
+          type: 'string',
+          enum: ['full', 'names'],
+          description:
+            '"names" returns only each view’s qualifiedName; "full" (default) adds its ' +
+            'label and purpose',
+        },
+      },
     },
   },
   {
@@ -89,8 +111,25 @@ const TOOL_DEFINITIONS = [
   },
   {
     name: 'list_concepts',
-    description: 'List domain concepts (each backed by a VIEW)',
-    inputSchema: { type: 'object', properties: {} },
+    description:
+      'List domain concepts (each backed by a VIEW). These are the views of every ' +
+      'introspected schema, each with its whole description; list_views lists the ' +
+      'views of one schema, each with its purpose, the first paragraph of that ' +
+      'description. When only one schema is introspected, one of the two calls is ' +
+      'enough. A concept name does not say which schema it is from; when several ' +
+      'are introspected, list_views tells views of the same name apart.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        detail: {
+          type: 'string',
+          enum: ['full', 'names'],
+          description:
+            '"names" returns only each concept’s name; "full" (default) adds its label, ' +
+            'description, and kind',
+        },
+      },
+    },
   },
   {
     name: 'get_concept_context',
