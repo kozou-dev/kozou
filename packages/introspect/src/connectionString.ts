@@ -39,13 +39,21 @@ const SAFE_FORMS = [
   `${DIRECTORY}(?: ${NAME})?`,
 ].map((form) => new RegExp(`^${form}$`, 'iu'));
 
-/** Whether the string has one of these forms, so that its names can be repeated. */
+/** For Kozou's own packages. It can change or go away in any release.
+ *
+ *  Whether `pg` is known to read the string as it looks, so that an error can repeat
+ *  the names in it. `true` does not mean that there is no password in the string, so
+ *  it is no reason to print the string: `postgres://me:pw@host/db` is `true`. */
 export function namesAreSafeToQuote(connectionString: string): boolean {
   return SAFE_FORMS.some((form) => form.test(connectionString));
 }
 
-/** For any other string: the error code, if any, and what to look for. The name of
- *  the database is not among the parts to encode, because `pg` does not decode it. */
+/** For Kozou's own packages. It can change or go away in any release.
+ *
+ *  For any other string: the message to use in place of the reason, with what to look
+ *  for. `code` is an error code such as `28P01`. Do not pass the text of an error,
+ *  because `code` is repeated as it is. The name of the database is not among the
+ *  parts to encode, because `pg` does not decode it. */
 export function describeWithoutQuoting(code: string | undefined): string {
   return (
     `Failed to connect to PostgreSQL${code === undefined ? '' : ` (${code})`}. ` +

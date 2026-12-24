@@ -20,6 +20,10 @@
       "import": "./dist/index.js",
       "types": "./dist/index.d.ts"
     },
+    "./internal/connection-errors": {
+      "import": "./dist/connectionString.js",
+      "types": "./dist/connectionString.d.ts"
+    },
     "./package.json": "./package.json"
   },
   "files": [
