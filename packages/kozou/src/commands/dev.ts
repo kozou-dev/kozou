@@ -46,6 +46,7 @@ import {
   type AdminUiExposure,
   type AdminUiTokenResult,
 } from './dev-runtime.js';
+import { openPool } from './pool.js';
 
 export type DevOptions = {
   config?: string;
@@ -92,7 +93,6 @@ export async function startInhouseApi(config: KozouConfig, port: number): Promis
 
   const { introspect } = await import('@kozou/introspect');
   const { buildSchemaContext } = await import('@kozou/core');
-  const { default: pg } = await import('pg');
 
   const raw = await introspect({
     connection: config.database.url,
@@ -102,7 +102,7 @@ export async function startInhouseApi(config: KozouConfig, port: number): Promis
   // and the SECURITY DEFINER / public-callable ones the operator opts in to —
   // are compiled into the API's `/rpc/` surface.
   const schema = await buildSchemaContext({ raw, rpc: config.api.rpc });
-  const pool = new pg.Pool({ connectionString: config.database.url });
+  const pool = openPool(config.database.url);
   surviveConnectionLoss(pool, `${PREFIX} api`);
   const server = await apiModule.startApiServer({
     schema,
