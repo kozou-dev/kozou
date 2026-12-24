@@ -78,7 +78,18 @@ Required environment variables (Node 24.15+ on the 24 line, pnpm 9+; see CONTRIB
 - `KOZOU_ADAPTER_URL` — base URL of the backend the `DataAdapter`
   talks to (default `http://localhost:3000`).
 
-Optional, both concerning the "Connect an AI agent" page:
+Optional, for the names the server answers to:
+
+- `KOZOU_UI_ALLOWED_HOSTS` — further hostnames, comma-separated. The
+  Admin UI has no login, so it answers only under a name it knows: the
+  loopback names, a specific `HOST`, and the hostname of `ORIGIN` (the
+  URL you open it at, which form submissions need as well). Any other
+  `Host`, or an `Origin` header that names another host, gets `403`.
+  An entry is a hostname, optionally with a port, and the port is not
+  compared; one that names no host stops the server from starting.
+  `kozou dev` sets this from `server.ui.allowedHosts`.
+
+Optional, concerning the "Connect an AI agent" page:
 
 - `KOZOU_MCP_HTTP_PORT` — port the co-located MCP Streamable HTTP
   server listens on, used to build the copy-paste client config

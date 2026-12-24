@@ -157,7 +157,9 @@ sees; a present-but-invalid token is never treated as anonymous and gets `401`. 
 any of this, a server that answers requests without a token (no auth, or an `anonRole`)
 checks the `Host` and `Origin` headers of every request, as the MCP HTTP server does,
 and refuses a name it does not know with `403`, whatever token the request carries;
-that is for web pages in a browser, and it is no access control. Your own **PostgreSQL
+that is for web pages in a browser, and it is no access control. The Admin UI checks the
+same headers on every request, with or without auth: it has no login, and what it shows
+is read with its own credentials, not the visitor's. Your own **PostgreSQL
 row-level-security (RLS) policies** decide what each request can read and write. Kozou
 authenticates and
 switches role; it does not write policies. This enforcement is database-level — the

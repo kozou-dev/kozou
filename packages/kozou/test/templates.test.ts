@@ -98,19 +98,24 @@ describe('scaffold templates', () => {
     }
   });
 
-  it('every shipped stack forwards the guard-widening key it documents', async () => {
-    // Same failure as the opt-out above, and the deployment that needs this key
-    // most: both stacks set KOZOU_MCP_HTTP_HOST=0.0.0.0, and a bind-all address
-    // contributes nothing to the guard, so the derived set is just the loopback
-    // names plus whatever KOZOU_MCP_HTTP_ADVERTISED_URL declares. Neither stack
-    // ships a kozou.config.yaml, so an unforwarded variable leaves no route to
-    // the key at all.
-    for (const url of NO_AUTH_HTTP_COMPOSE_FILES) {
-      const compose = await readFile(fileURLToPath(url), 'utf8');
-      expect(
-        compose,
-        `${url.pathname}: documents KOZOU_MCP_HTTP_ALLOWED_HOSTS but does not forward it`,
-      ).toContain('KOZOU_MCP_HTTP_ALLOWED_HOSTS: ${KOZOU_MCP_HTTP_ALLOWED_HOSTS:-}');
+  it.each([
+    'KOZOU_MCP_HTTP_ALLOWED_HOSTS',
+    'KOZOU_UI_ALLOWED_HOSTS',
+  ])('every shipped stack forwards and documents %s', async (name) => {
+    // Same failure as the opt-out above, and the deployment that needs these
+    // keys most: both stacks bind both servers to 0.0.0.0, and a bind-all
+    // address contributes nothing to the guard, so the derived set is just the
+    // loopback names plus the one declared address
+    // (KOZOU_MCP_HTTP_ADVERTISED_URL, KOZOU_ORIGIN). Neither stack ships a
+    // kozou.config.yaml, so an unforwarded variable leaves no route to the key
+    // at all.
+    for (const { compose: composeAt, envExample: envExampleAt, label } of SHIPPED_STACKS) {
+      const compose = await readFile(fileURLToPath(composeAt), 'utf8');
+      const envExample = await readFile(fileURLToPath(envExampleAt), 'utf8');
+      expect(compose, `${label}: ${name} is not forwarded`).toContain(`${name}: \${${name}:-}`);
+      expect(envExample, `${label}: ${name} is not documented`).toMatch(
+        new RegExp(`^#?\\s*${name}=`, 'm'),
+      );
     }
   });
 

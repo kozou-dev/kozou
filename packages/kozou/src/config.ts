@@ -38,8 +38,22 @@ const uiServerSchema = z
   .object({
     port: z.number().int().min(0).max(65_535).default(3333),
     host: z.string().min(1).default('127.0.0.1'),
+    // Hostnames the Admin UI answers to beyond the loopback names, a specific
+    // bind host and the hostname of ORIGIN. ORIGIN names the one address the UI
+    // is opened at; this is for a further one, such as a container name that a
+    // health check asks for. Matching is on the hostname and port-agnostic, as
+    // it is for `server.mcp.http.allowedHosts`.
+    allowedHosts: z.array(z.string().min(1)).optional(),
   })
-  .prefault({});
+  .prefault({})
+  .superRefine((ui, ctx) => {
+    refuseUnusableHosts(
+      ui.allowedHosts,
+      'server.ui.allowedHosts',
+      'admin.internal or admin.internal:3333',
+      ctx,
+    );
+  });
 
 // JWT verification config shared by the REST auth block and the MCP
 // resource-server block. The "exactly one of secret / publicKey / jwksUri"
@@ -897,6 +911,7 @@ function injectServerOverridesFromEnv(
   envUsed: string[],
 ): unknown {
   const uiHost = env.KOZOU_UI_HOST;
+  const uiAllowedHosts = splitList(env.KOZOU_UI_ALLOWED_HOSTS);
   const mcpHost = env.KOZOU_MCP_HTTP_HOST;
   const mcpEnabled = parseBooleanEnv('KOZOU_MCP_HTTP_ENABLED', env.KOZOU_MCP_HTTP_ENABLED);
   // The reachable address belongs here as much as in the file: the deployments
@@ -917,6 +932,7 @@ function injectServerOverridesFromEnv(
   const mcpAllowedHosts = splitList(env.KOZOU_MCP_HTTP_ALLOWED_HOSTS?.trim());
   if (
     !uiHost &&
+    uiAllowedHosts === undefined &&
     !mcpHost &&
     mcpEnabled === undefined &&
     !mcpAdvertisedUrl &&
@@ -929,11 +945,17 @@ function injectServerOverridesFromEnv(
 
   const obj = asObj(raw);
   const server = asObj(obj.server);
-  if (uiHost) {
+  if (uiHost || uiAllowedHosts !== undefined) {
     const ui = asObj(server.ui);
-    ui.host = uiHost;
+    if (uiHost) {
+      ui.host = uiHost;
+      envUsed.push('KOZOU_UI_HOST');
+    }
+    if (uiAllowedHosts !== undefined) {
+      ui.allowedHosts = uiAllowedHosts;
+      envUsed.push('KOZOU_UI_ALLOWED_HOSTS');
+    }
     server.ui = ui;
-    envUsed.push('KOZOU_UI_HOST');
   }
   if (mcpHost || mcpEnabled !== undefined || mcpAdvertisedUrl || mcpAllowedHosts !== undefined) {
     const mcp = asObj(server.mcp);

@@ -139,6 +139,15 @@ export function buildAdminUiEnv(
     ORIGIN: origin,
     NODE_ENV: 'production',
   };
+  // The names the UI answers to beyond the ones it derives from HOST and
+  // ORIGIN above. From config, where an environment value has already been
+  // merged in; deleted when there are none.
+  const uiAllowedHosts = config.server.ui.allowedHosts;
+  if (uiAllowedHosts !== undefined) {
+    env.KOZOU_UI_ALLOWED_HOSTS = uiAllowedHosts.join(',');
+  } else {
+    delete env.KOZOU_UI_ALLOWED_HOSTS;
+  }
   // JWT verifier / signing inputs and minting inputs are a CLI-process
   // concern. The network-facing UI child only ever consumes KOZOU_ADAPTER_*,
   // so the HS256 secret (or key / JWKS settings) and the UI token inputs
