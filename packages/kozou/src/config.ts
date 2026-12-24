@@ -15,11 +15,8 @@ import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { resolve, isAbsolute } from 'node:path';
 import { z } from 'zod';
-import {
-  unusableAdvertisedUrlReason,
-  unusableAllowedHostReason,
-  type McpHttpAuthOptions,
-} from '@kozou/mcp';
+import { unusableAllowedHostReason } from '@kozou/core/net';
+import { unusableAdvertisedUrlReason, type McpHttpAuthOptions } from '@kozou/mcp';
 
 import { parseConfigYaml } from './config-yaml.js';
 
@@ -120,6 +117,32 @@ const mcpAuthSchema = z.object({
 // assert instead — see config.test.ts.
 const MCP_HTTP_PATH = '/mcp';
 
+// Checked against the servers' own predicate, not a second copy of it: the
+// server refuses an unusable entry at startup either way, but reaching it
+// through the config means the error can name the key and (via envSources) the
+// environment variable that supplied it. An entry is named by its index, not
+// quoted (issue #303): a URL that lands here can carry userinfo, and the refusal
+// reaches the terminal or the container log.
+function refuseUnusableHosts(
+  entries: readonly string[] | undefined,
+  key: string,
+  example: string,
+  ctx: z.RefinementCtx,
+): void {
+  for (const [index, entry] of (entries ?? []).entries()) {
+    const why = unusableAllowedHostReason(entry);
+    if (why !== undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        message:
+          `${key}[${index}] is not usable: ${why}. ` +
+          `Give a bare hostname, optionally with a port (e.g. ${example}).`,
+        path: ['allowedHosts'],
+      });
+    }
+  }
+}
+
 const mcpHttpServerSchema = z
   .object({
     // Serve the MCP Streamable HTTP endpoint at all. Default ON (the transport
@@ -169,27 +192,15 @@ const mcpHttpServerSchema = z
   })
   .prefault({})
   .superRefine((http, ctx) => {
-    // Checked against @kozou/mcp's own predicate, not a second copy of it: the
-    // server refuses an unusable entry at startup either way, but reaching it
-    // through the config means the error can name the key and (via envSources)
-    // the environment variable that supplied it. The sibling key `advertisedUrl`
-    // takes a full URL, so a URL lands here by habit — and an entry that yields
-    // no hostname would otherwise sit in the guard matching nothing. An entry
-    // is named by its index, not quoted (issue #303): a URL that lands here can
-    // carry userinfo, and the refusal reaches the terminal or the container log.
-    for (const [index, entry] of (http.allowedHosts ?? []).entries()) {
-      const why = unusableAllowedHostReason(entry);
-      if (why !== undefined) {
-        ctx.addIssue({
-          code: 'custom',
-          message:
-            `server.mcp.http.allowedHosts[${index}] is not usable: ${why}. ` +
-            'Give a bare hostname, optionally with a port (e.g. mcp.internal or ' +
-            'mcp.internal:3334).',
-          path: ['allowedHosts'],
-        });
-      }
-    }
+    // The sibling key `advertisedUrl` takes a full URL, so a URL lands here by
+    // habit — and an entry that yields no hostname would otherwise sit in the
+    // guard matching nothing.
+    refuseUnusableHosts(
+      http.allowedHosts,
+      'server.mcp.http.allowedHosts',
+      'mcp.internal or mcp.internal:3334',
+      ctx,
+    );
     // An auth block under a disabled endpoint is dead configuration: it reads
     // as "the endpoint is protected" while nothing is served. Make the
     // contradiction explicit instead of silently ignoring one of the two.
@@ -498,8 +509,25 @@ const rpcSchema = z
 const apiSchema = z
   .object({
     rpc: rpcSchema,
+    // Hostnames the in-house REST server accepts in `Host` and `Origin` beyond
+    // the loopback names. `kozou dev` binds that server to 127.0.0.1 and gives
+    // no way to change it, so this is for something on the same machine that
+    // passes on another name: a reverse proxy, a tunnel, a name in the hosts
+    // file. Without an `auth` block, or with an `auth.anonRole`, the server
+    // refuses every other name; otherwise every request needs a token and the
+    // list is not used. Matching is on the hostname and port-agnostic, as it is
+    // for `server.mcp.http.allowedHosts`.
+    allowedHosts: z.array(z.string().min(1)).optional(),
   })
-  .prefault({});
+  .prefault({})
+  .superRefine((api, ctx) => {
+    refuseUnusableHosts(
+      api.allowedHosts,
+      'api.allowedHosts',
+      'api.internal or api.internal:3335',
+      ctx,
+    );
+  });
 
 // How the bundled Admin UI authenticates to @kozou/api when auth is on. This
 // is a CLI-only concern (not part of @kozou/api's AuthConfig): under HS256 the
@@ -932,6 +960,23 @@ function injectServerOverridesFromEnv(
   return obj;
 }
 
+// KOZOU_API_ALLOWED_HOSTS, the environment route to `api.allowedHosts`
+// (comma-separated; an empty or blank value reads as unset). It wins over the
+// file, like the server overrides above.
+function injectApiOverridesFromEnv(
+  raw: unknown,
+  env: NodeJS.ProcessEnv,
+  envUsed: string[],
+): unknown {
+  const allowedHosts = splitList(env.KOZOU_API_ALLOWED_HOSTS);
+  if (allowedHosts === undefined) return raw;
+  const asObj = (v: unknown): Record<string, unknown> =>
+    v !== null && typeof v === 'object' ? { ...(v as Record<string, unknown>) } : {};
+  envUsed.push('KOZOU_API_ALLOWED_HOSTS');
+  const obj = asObj(raw);
+  return { ...obj, api: { ...asObj(obj.api), allowedHosts } };
+}
+
 function splitList(value: string | undefined): string[] | undefined {
   if (value === undefined) return undefined;
   const items = value
@@ -1103,7 +1148,8 @@ export async function loadConfig(opts: LoadConfigOptions = {}): Promise<KozouCon
   // Apply KOZOU_UI_HOST / KOZOU_MCP_HTTP_HOST / KOZOU_MCP_HTTP_ENABLED
   // overrides (e.g. a container that needs to bind 0.0.0.0, or one that serves
   // no MCP endpoint), even with no config file.
-  const withOverrides = injectServerOverridesFromEnv(withAuth, env, envUsed);
+  const withServer = injectServerOverridesFromEnv(withAuth, env, envUsed);
+  const withOverrides = injectApiOverridesFromEnv(withServer, env, envUsed);
 
   try {
     return configSchema.parse(withOverrides);

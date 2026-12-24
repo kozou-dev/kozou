@@ -42,7 +42,14 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
 import type { AuthInfo } from '@modelcontextprotocol/sdk/server/auth/types.js';
 import { KozouAuthError } from '@kozou/core/auth';
-import { isLoopbackHost, isLoopbackUrl } from '@kozou/core/net';
+import {
+  assertUsableAllowedHosts,
+  buildRebindingGuard,
+  isLoopbackHost,
+  isLoopbackUrl,
+  validateRebindingHeaders,
+  type RebindingGuard,
+} from '@kozou/core/net';
 
 import { createMcpServer } from './server.js';
 import type { SchemaCache } from './schemaCache.js';
@@ -110,11 +117,6 @@ export type StartHttpServerOptions = {
   auth?: McpHttpAuthOptions;
 };
 
-/** The DNS-rebinding guard: the hostnames this server accepts in the `Host`
- *  (and, by default, `Origin`) header. `allowedOrigins`, when set, is an exact
- *  Origin allowlist that replaces the hostname-based Origin check. */
-type RebindingGuard = { hostnames: Set<string>; allowedOrigins?: Set<string> };
-
 export type HttpServerHandle = {
   /** The actual bound port (resolves an ephemeral `0` to the real port). */
   port: number;
@@ -142,78 +144,6 @@ class HttpBodyError extends Error {
   }
 }
 
-/** Bind hosts spelled exactly as one of the loopback names the rebinding guard
- *  always accepts (`LOOPBACK_HOSTNAMES`), or as the mapped form of one. */
-const LOOPBACK_HOSTS = new Set(['127.0.0.1', '::1', 'localhost', '::ffff:127.0.0.1']);
-
-const BIND_ALL_HOSTS = new Set(['0.0.0.0', '::', '']);
-const LOOPBACK_HOSTNAMES = ['127.0.0.1', 'localhost', '::1'];
-
-/** The hostname portion of a `Host` header value, lowercased (hostnames are
- *  case-insensitive) with the port and any IPv6 brackets removed:
- *  `127.0.0.1:3334` -> `127.0.0.1`, `[::1]:3334` -> `::1`, `LOCALHOST` ->
- *  `localhost`. */
-function hostnameOf(value: string): string {
-  // A single trailing dot names the same host (the absolute form of the FQDN),
-  // so it is stripped on both sides of the comparison: an `advertisedUrl` of
-  // `https://mcp.example.com./mcp` must still match `Host: mcp.example.com`.
-  const dropRootDot = (h: string): string => (h.length > 1 && h.endsWith('.') ? h.slice(0, -1) : h);
-  const stripped = value.startsWith('[')
-    ? (() => {
-        const end = value.indexOf(']');
-        return end === -1 ? value : value.slice(1, end);
-      })()
-    : (() => {
-        const colon = value.indexOf(':');
-        return colon === -1 ? value : value.slice(0, colon);
-      })();
-  return dropRootDot(stripped.toLowerCase());
-}
-
-/** Build the DNS-rebinding guard for a server bound to `host`. The MCP HTTP
- *  transport has no authentication, so without a Host/Origin check a web page
- *  in the operator's browser could rebind a name it controls to the loopback
- *  address and drive this endpoint. The browser sets `Host` (and `Origin`)
- *  honestly from the page URL and cannot be made to forge them, so refusing a
- *  request whose hostname is not allowed defeats the rebinding vector.
- *
- *  This is *only* a browser-rebinding defence — it is not network access
- *  control. A non-browser client (curl, a LAN process) can send any `Host`, so
- *  reachability of a no-auth server must be constrained by the network (bind /
- *  publish on loopback), not by this header check.
- *
- *  Matching is on the *hostname* (port-agnostic): a rebinding request carries
- *  the attacker's hostname while the port is just whatever the server listens
- *  on, and a port-pinned check would break behind Docker port mapping. Loopback
- *  names are always accepted; a specific bound host and any `allowedHosts` are
- *  added. */
-export function buildRebindingGuard(
-  host: string,
-  opts: { allowedHosts?: string[]; allowedOrigins?: string[] } = {},
-): RebindingGuard {
-  const hostnames = new Set<string>(LOOPBACK_HOSTNAMES);
-  // A question of spelling, not of locality, so not `isLoopbackHost`: a client
-  // of a `127.0.0.2` bind sends `Host: 127.0.0.2`, which is loopback but is not
-  // one of the names accepted above, so it has to be added like any other.
-  if (!LOOPBACK_HOSTS.has(host) && !BIND_ALL_HOSTS.has(host)) {
-    hostnames.add(hostnameOf(host));
-  }
-  for (const h of opts.allowedHosts ?? []) hostnames.add(hostnameOf(h));
-  const allowedOrigins =
-    opts.allowedOrigins && opts.allowedOrigins.length > 0 ? new Set(opts.allowedOrigins) : undefined;
-  return { hostnames, allowedOrigins };
-}
-
-/** Why an `allowedHosts` entry cannot name a host, or undefined when it can.
- *  Exported so the CLI validates against this same predicate rather than a
- *  second copy of it: the CLI can then report the offending key and the env var
- *  it came from, while this package still refuses an embedder's bad input.
- *
- *  The sibling key `advertisedUrl` takes a full URL, so a URL or a path lands
- *  here by habit — and would otherwise be accepted, contribute a garbage
- *  hostname, and leave every request refused with nothing said. An entry whose
- *  hostname comes out empty is worse than useless: it would admit a request
- *  that carries an empty `Host` header. */
 /** Why a parsed `advertisedUrl` cannot be an address a client registers, or
  *  undefined when it can. Exported so the CLI checks the same predicate rather
  *  than a second copy: this key exists to stop the endpoint handing out an
@@ -232,24 +162,6 @@ export function unusableAdvertisedUrlReason(url: URL): string | undefined {
     return `"${url.hostname}" is a bind-all address, not somewhere a client can connect`;
   }
   return undefined;
-}
-
-export function unusableAllowedHostReason(entry: string): string | undefined {
-  if (entry.includes('/') || entry.includes('@')) {
-    return 'it is a URL or carries a path — this takes a bare hostname, optionally with a port';
-  }
-  return hostnameOf(entry) === '' ? 'no hostname can be read from it' : undefined;
-}
-
-// An entry is named by its index, not quoted (issue #303): a URL lands here by
-// habit, and its userinfo would otherwise be repeated into the startup log.
-function assertUsableAllowedHosts(entries: readonly string[], prefix: string): void {
-  for (const [index, entry] of entries.entries()) {
-    const why = unusableAllowedHostReason(entry);
-    if (why !== undefined) {
-      throw new Error(`${prefix} allowedHosts[${index}] is not usable: ${why}.`);
-    }
-  }
 }
 
 /** The `advertisedUrl` as a URL, or undefined when it is not set.
@@ -317,45 +229,6 @@ function resolveAdvertisedUrl(
     throw new Error(`${prefix} advertisedUrl is not usable: ${unusable}.`);
   }
   return parsed;
-}
-
-/** Returns a rejection reason when the request's Host/Origin is not allowed by
- *  the guard, or null when the request may proceed. The Host header must be
- *  present and its hostname allowed. A *present* Origin must be allowed too
- *  (exact match when `allowedOrigins` is set, else its hostname must be
- *  allowed); a missing Origin — the usual non-browser MCP client — is fine. */
-export function validateRebindingHeaders(
-  req: IncomingMessage,
-  guard: RebindingGuard,
-): string | null {
-  const host = headerValue(req.headers.host);
-  // Defense in depth: an empty hostname is refused whatever the guard set
-  // holds. `Host:` with no value names nothing, so admitting it could only come
-  // from a bad entry in the set — which `assertUsableAllowedHosts` now refuses
-  // at startup, leaving this reachable only if guard construction regresses.
-  // Exported alongside `buildRebindingGuard` so that stays asserted rather than
-  // assumed.
-  const hostname = host === undefined ? undefined : hostnameOf(host);
-  if (hostname === undefined || hostname === '' || !guard.hostnames.has(hostname)) {
-    return 'Host header is not allowed for this server.';
-  }
-  const origin = headerValue(req.headers.origin);
-  if (origin !== undefined) {
-    if (guard.allowedOrigins !== undefined) {
-      if (!guard.allowedOrigins.has(origin)) return 'Origin is not allowed for this server.';
-    } else {
-      let originHostname: string | undefined;
-      try {
-        originHostname = new URL(origin).hostname;
-      } catch {
-        originHostname = undefined;
-      }
-      if (originHostname === undefined || !guard.hostnames.has(originHostname)) {
-        return 'Origin is not allowed for this server.';
-      }
-    }
-  }
-  return null;
 }
 
 function nonLoopbackWarning(host: string, prefix: string, executionRole?: string): string {

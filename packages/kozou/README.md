@@ -121,7 +121,7 @@ uiHints:
 
 The full schema also accepts `server.ui.{port,host}`,
 `server.mcp.http.{enabled,port,host,advertisedUrl,allowedHosts}`,
-`server.mcp.stdio`, and `cache.ttlMs` overrides; defaults match the
+`server.mcp.stdio`, `api.allowedHosts`, and `cache.ttlMs` overrides; defaults match the
 template that `create-kozou` writes. `server.mcp.http.advertisedUrl` is
 the address MCP clients reach the endpoint at when that is not the port
 it binds — a remapped published port, a tunnel, a devcontainer, a proxy
@@ -195,6 +195,14 @@ signed JWT on every API request: kozou verifies the token, then runs each
 request under `SET LOCAL ROLE <role-from-claim>` with the claims published
 to PostgreSQL, so **your own row-level-security policies** decide what each
 request can read and write.
+
+Without `auth`, or with an `anonRole`, the backend answers only requests
+addressed to `127.0.0.1`, `localhost` or `[::1]` and refuses any other `Host`
+or `Origin` name with `403`. If something on the same machine passes on another
+name, such as a reverse proxy or a tunnel, add that name to `api.allowedHosts`
+in `kozou.config.yaml`, or to `KOZOU_API_ALLOWED_HOSTS` (comma-separated, used
+in place of the list in the file). The bundled Admin UI needs nothing: it calls
+the backend at `127.0.0.1`.
 
 ```yaml
 auth:

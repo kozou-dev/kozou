@@ -297,6 +297,28 @@ By default the API ships with **no authentication** and binds to
 loud warning when bound to a non-loopback host. Run the unauthenticated
 server only inside a trusted boundary (local dev, a docker-compose network).
 
+**Host and Origin check.** A server that answers requests without a token —
+no `auth`, or `auth` with an `anonRole` — accepts only requests addressed to a
+name it knows, as the MCP HTTP server does. It knows the loopback names
+(`127.0.0.1`, `localhost`, `[::1]`) and the host it is bound to; a bind-all
+address (`0.0.0.0`) adds none. Any other `Host` gets `403`, and so does an
+`Origin` header whose hostname is not one of those names. A request without an
+`Origin`, which is what curl and server-side code send, is judged by its `Host`
+alone. If a reverse proxy, a tunnel or another container reaches the server
+under a different name, list it in `allowedHosts`:
+
+```ts
+await startApiServer({ schema, db: pool, host: '0.0.0.0', allowedHosts: ['api.internal'] });
+```
+
+Entries are hostnames, and the port is not compared. The check is about web
+pages, whose browser fills in these headers. It is no access control: any other
+client can send the name it likes. Where every request needs a token, the
+headers are not checked. `createApiRequestListener`, for mounting the API on
+your own server, does not check them either, because it does not know your
+server's names; `buildRebindingGuard` and `validateRebindingHeaders` in
+`@kozou/core/net` are there for that.
+
 **Opt-in JWT + row-level security.** Pass an `auth` config (and a `pool`)
 to `startApiServer` to require a signed JWT on every request. Kozou verifies
 the token (an HS256 shared secret, an RS256 public key, or a provider's

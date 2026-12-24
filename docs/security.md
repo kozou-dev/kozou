@@ -153,7 +153,10 @@ then runs that request inside a transaction under `SET LOCAL ROLE <role-from-cla
 with the claims published via `request.jwt.claims`. A request with no token is rejected
 with `401` unless you configure an anonymous role (`anonRole`), in which case it runs
 under that role with empty claims so your policies decide what an anonymous caller
-sees; a present-but-invalid token is always `401`. Your own **PostgreSQL
+sees; a present-but-invalid token is always `401`. A server that answers requests
+without a token (no auth, or an `anonRole`) first checks their `Host` and `Origin`
+headers, as the MCP HTTP server does, and refuses a name it does not know with `403`;
+that is for web pages in a browser, and it is no access control. Your own **PostgreSQL
 row-level-security (RLS) policies** decide what each request can read and write. Kozou
 authenticates and
 switches role; it does not write policies. This enforcement is database-level — the
@@ -204,4 +207,4 @@ future change adds or removes the mitigations above.
   (JWT verification, role claim, allowed/default/anonymous roles) for the in-house
   `@kozou/api` backend.
 - [`packages/api/README.md`](../packages/api/README.md) — the request-level security
-  boundary of `@kozou/api` (loopback default, JWT + RLS, JWKS).
+  boundary of `@kozou/api` (loopback default, `Host` / `Origin` check, JWT + RLS, JWKS).

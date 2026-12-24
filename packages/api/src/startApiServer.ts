@@ -13,11 +13,17 @@ import type { AddressInfo } from 'node:net';
 
 import { runInRoleTransaction } from '@kozou/core';
 import type { ConnectionPool, SchemaContext } from '@kozou/core';
-import { isLoopbackHost } from '@kozou/core/net';
+import {
+  assertUsableAllowedHosts,
+  buildRebindingGuard,
+  isLoopbackHost,
+  validateRebindingHeaders,
+} from '@kozou/core/net';
 
 import {
   badRequest,
   errorBody,
+  forbidden,
   KozouApiError,
   mapDatabaseError,
   payloadTooLarge,
@@ -53,6 +59,15 @@ export type StartApiServerOptions = {
   port?: number;
   /** Host/interface to bind. Default: 127.0.0.1 (loopback only). */
   host?: string;
+  /** Additional hostnames accepted in the `Host` header, and as the hostname of
+   *  an `Origin` header. A server that answers requests without a token — no
+   *  `auth`, or `auth` with an `anonRole` — refuses any other name with 403. It
+   *  always accepts the loopback names and a specific bind host; a bind-all
+   *  address (`0.0.0.0`) adds nothing. List here what a reverse proxy, a tunnel
+   *  or another container sends instead. Matching is on the hostname alone, so
+   *  a `host:port` entry contributes its host part. Not used when every request
+   *  needs a token. */
+  allowedHosts?: string[];
   /** Version string advertised in `GET /`. */
   version?: string;
   /** Prefix used in stderr log lines. Default: '[@kozou/api]'. */
@@ -96,6 +111,11 @@ function nonLoopbackWarning(host: string, prefix: string, authed: boolean): stri
  * Build a node:http request listener over the framework-agnostic handler.
  * Exposed separately so it can be mounted by an embedding server or driven
  * directly in tests.
+ *
+ * It has no authentication and, unlike {@link startApiServer}, does not check
+ * the `Host` and `Origin` headers: it does not know the names the embedding
+ * server is reached at. That server has to, with `buildRebindingGuard` and
+ * `validateRebindingHeaders` from `@kozou/core/net` or a check of its own.
  */
 export function createApiRequestListener(
   deps: ApiHandlerDeps,
@@ -259,6 +279,8 @@ export async function startApiServer(opts: StartApiServerOptions): Promise<ApiSe
   const host = opts.host ?? DEFAULT_HOST;
   const port = opts.port ?? DEFAULT_PORT;
 
+  if (opts.allowedHosts !== undefined) assertUsableAllowedHosts(opts.allowedHosts, prefix);
+
   const authenticator = opts.auth ? createAuthenticator(opts.auth) : undefined;
   if (authenticator !== undefined && opts.pool === undefined) {
     throw new Error(
@@ -295,7 +317,25 @@ export async function startApiServer(opts: StartApiServerOptions): Promise<ApiSe
           );
         }
       : createApiRequestListener(base, maxBodyBytes);
-  const httpServer = createServer(listener);
+
+  // The Host/Origin check of the MCP HTTP server, by the same rule. It covers a
+  // server that answers a request without a token. Where every request needs
+  // one, a page that is not the operator's has none to send and gets 401, while
+  // a check by name would refuse the clients of every deployment behind a
+  // proxy that keeps the original Host.
+  const guard =
+    opts.auth === undefined || opts.auth.anonRole !== undefined
+      ? buildRebindingGuard(host, { allowedHosts: opts.allowedHosts })
+      : undefined;
+  const httpServer = createServer((req, res) => {
+    // Before the body is read, and before a connection is taken.
+    const rejection = guard === undefined ? null : validateRebindingHeaders(req, guard);
+    if (rejection !== null) {
+      respondError(res, forbidden(rejection));
+      return;
+    }
+    listener(req, res);
+  });
 
   await new Promise<void>((resolve, reject) => {
     const onError = (err: Error): void => reject(err);
@@ -308,6 +348,12 @@ export async function startApiServer(opts: StartApiServerOptions): Promise<ApiSe
 
   const boundPort = (httpServer.address() as AddressInfo).port;
   process.stderr.write(`${prefix} REST API listening on http://${host}:${boundPort}\n`);
+  if (guard !== undefined) {
+    process.stderr.write(
+      `${prefix} accepting requests for the Host names ${[...guard.hostnames].join(', ')}` +
+        ` (add more with allowedHosts; api.allowedHosts in kozou.config.yaml)\n`,
+    );
+  }
 
   return {
     port: boundPort,

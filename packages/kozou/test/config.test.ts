@@ -392,6 +392,43 @@ server:
     expect(config.server.mcp.http.allowedHosts).toEqual(['tunnel.example.com']);
   });
 
+  it('KOZOU_API_ALLOWED_HOSTS fills api.allowedHosts and keeps the rest of the block', async () => {
+    const dir = await makeTempDir();
+    const file = await writeYaml(
+      dir,
+      `database:
+  url: postgres://u:p@localhost:5432/x
+api:
+  rpc:
+    allowDefiner: [public.approve]
+`,
+    );
+    const config = await loadConfig({
+      path: file,
+      env: { KOZOU_API_ALLOWED_HOSTS: 'api.internal, tunnel.example.com:8443' },
+    });
+    expect(config.api.allowedHosts).toEqual(['api.internal', 'tunnel.example.com:8443']);
+    expect(config.api.rpc.allowDefiner).toEqual(['public.approve']);
+    for (const raw of ['', '   ', ' , ']) {
+      const unset = await loadConfig({ path: file, env: { KOZOU_API_ALLOWED_HOSTS: raw } });
+      expect(unset.api.allowedHosts).toBeUndefined();
+    }
+  });
+
+  it('refuses an unusable api.allowedHosts entry by its index, and names the env var', async () => {
+    const thrown = await captureConfigError({
+      skipFile: true,
+      env: {
+        DATABASE_URL: 'postgres://u:p@localhost:5432/x',
+        KOZOU_API_ALLOWED_HOSTS: 'api.internal, https://user:s3cr3t-pw@api.example.com',
+      },
+    });
+    expect(thrown.issues.map((i) => i.path)).toEqual(['api.allowedHosts']);
+    expect(thrown.issues[0]?.message).toContain('api.allowedHosts[1] is not usable: it is a URL');
+    expect(JSON.stringify(thrown.issues)).not.toContain('s3cr3t-pw');
+    expect(thrown.envSources).toContain('KOZOU_API_ALLOWED_HOSTS');
+  });
+
   it('an empty or whitespace-only KOZOU_MCP_HTTP_ADVERTISED_URL reads as unset', async () => {
     // Both shipped compose stacks forward this as `${VAR:-}`, so EVERY
     // scaffolded run passes an empty string. Treating it as a value would fail

@@ -4,9 +4,7 @@
 // one of them and off-box to another, and a startup message never calls a
 // loopback listener non-loopback because a second copy fell out of step.
 //
-// This module is exported as `@kozou/core/net` — a separate entry point so
-// that the type declarations of `@kozou/core` itself never name the global
-// `URL` type, which a consumer compiling without DOM or Node typings lacks.
+// Exported from `@kozou/core/net` (see net.ts).
 
 /** Whether a URL names the local machine: loopback per the RFC 8252 native-app
  *  convention — `localhost`, any 127.0.0.0/8 address, `::1` — plus the
