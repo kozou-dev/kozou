@@ -79,6 +79,14 @@ export async function introspect(opts: IntrospectOptions): Promise<RawIntrospect
     throw withoutQuoting(err, baseConfig) ?? err;
   }
 
+  // When the connection is lost, `pg` fails the query and also emits `error`, which
+  // ends the process if nobody listens. The failed query is what gets reported. `pg`
+  // emits `connect` before it reads on, so no loss comes earlier; until then,
+  // connect() itself rejects.
+  client.once('connect', () => {
+    client.on('error', () => undefined);
+  });
+
   try {
     await client.connect();
   } catch (err) {

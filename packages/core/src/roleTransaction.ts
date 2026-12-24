@@ -27,6 +27,13 @@ export type PoolClient = Queryable & { release(err?: boolean | Error): void };
 /** A connection pool able to hand out dedicated clients. A `pg.Pool` fits. */
 export type ConnectionPool = { connect(): Promise<PoolClient> };
 
+/** What a node-postgres client has on top of {@link PoolClient}. Not part of that
+ *  type, because a pool that hands out plain clients keeps working. */
+type MaybeEmitter = {
+  readonly on?: (event: 'error', listener: (err: Error) => void) => unknown;
+  readonly removeListener?: (event: 'error', listener: (err: Error) => void) => unknown;
+};
+
 /** The database identity a transaction runs under. */
 export type RoleTransaction = {
   /** Role assumed for the transaction via `SET LOCAL ROLE`. */
@@ -47,6 +54,35 @@ export type RoleTransaction = {
   readOnly?: boolean;
 };
 
+/** One line covers every connection lost within this time: a database restart ends
+ *  all of them at once. */
+const REPORT_INTERVAL_MS = 1_000;
+let reportedAt = -Infinity;
+
+/** Say that a connection was lost. The caller can see another reason than that, or
+ *  none when the work was already done. */
+function reportLoss(): void {
+  const now = performance.now();
+  if (now - reportedAt < REPORT_INTERVAL_MS) return;
+  reportedAt = now;
+  console.warn('[@kozou/core] lost one or more database connections that were in use');
+}
+
+/** Call `onLoss` when `client` emits that its connection is lost. Returns how to stop
+ *  listening. */
+function listenForLoss(client: PoolClient & MaybeEmitter, onLoss: (err: Error) => void): () => void {
+  if (typeof client.on !== 'function' || typeof client.removeListener !== 'function') {
+    return () => undefined;
+  }
+  try {
+    client.on('error', onLoss);
+  } catch {
+    // Not an event this client knows, so it does not emit it either.
+    return () => undefined;
+  }
+  return () => client.removeListener?.('error', onLoss);
+}
+
 /**
  * Run `work` on a dedicated pooled client inside a transaction that has assumed
  * `tx.role` and published `tx.claims`, so PostgreSQL's privileges and the
@@ -56,6 +92,10 @@ export type RoleTransaction = {
  *
  * The role is quoted as an identifier (it has no bound-parameter form); the
  * claims are always a bound parameter, never interpolated into SQL.
+ *
+ * If the connection is lost on the way, the call rejects like it does for any other
+ * failed query, and the client is released as broken. Nothing is retried: when the
+ * connection is lost during COMMIT, the database may or may not have committed.
  */
 export async function runInRoleTransaction<T>(
   pool: ConnectionPool,
@@ -63,6 +103,15 @@ export async function runInRoleTransaction<T>(
   work: (db: Queryable) => Promise<T>,
 ): Promise<T> {
   const client = await pool.connect();
+  // A node-postgres client emits `error` when its connection is lost, on top of
+  // failing the query. A pool listens only while the client is idle, and an `error`
+  // event without a listener ends the process.
+  let lost: Error | undefined;
+  const stopListening = listenForLoss(client, (err) => {
+    if (lost !== undefined) return;
+    lost = err;
+    reportLoss();
+  });
   // When set, the connection could not be cleanly rolled back, so it is
   // released as broken (destroyed) rather than returned to the pool.
   let unclean: Error | undefined;
@@ -93,6 +142,8 @@ export async function runInRoleTransaction<T>(
     }
     throw err;
   } finally {
-    client.release(unclean);
+    // The client is the pool's again once it is released, so it is not touched after.
+    stopListening();
+    client.release(unclean ?? lost);
   }
 }

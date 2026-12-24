@@ -34,6 +34,7 @@ import {
   resolveMcpGuardOptions,
 } from '../config.js';
 import { PACKAGE_VERSION } from '../version.js';
+import { surviveConnectionLoss } from './connection-loss.js';
 import {
   buildAdminUiEnv,
   classifyAdminUiExposure,
@@ -75,7 +76,7 @@ type InhouseApi = { url: string; close: () => Promise<void> };
 // pool. @kozou/api is a runtime dependency of the kozou CLI (the default
 // backend), but it is imported dynamically so MCP-only and opt-out runs do
 // not load it; a failed import therefore means a broken install.
-async function startInhouseApi(config: KozouConfig, port: number): Promise<InhouseApi> {
+export async function startInhouseApi(config: KozouConfig, port: number): Promise<InhouseApi> {
   let apiModule: typeof import('@kozou/api');
   try {
     apiModule = await import('@kozou/api');
@@ -102,6 +103,7 @@ async function startInhouseApi(config: KozouConfig, port: number): Promise<Inhou
   // are compiled into the API's `/rpc/` surface.
   const schema = await buildSchemaContext({ raw, rpc: config.api.rpc });
   const pool = new pg.Pool({ connectionString: config.database.url });
+  surviveConnectionLoss(pool, `${PREFIX} api`);
   const server = await apiModule.startApiServer({
     schema,
     db: { query: (text: string, values?: unknown[]) => pool.query(text, values) },
