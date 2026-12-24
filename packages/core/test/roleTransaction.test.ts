@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest';
+import { EventEmitter } from 'node:events';
+import { afterEach, beforeEach, describe, it, expect, vi, type MockInstance } from 'vitest';
 import {
   runInRoleTransaction,
   type ConnectionPool,
@@ -185,5 +186,136 @@ describe('runInRoleTransaction', () => {
     const { client, releaseArgs } = makeClient();
     await runInRoleTransaction(poolOf(client), TX, async () => undefined);
     expect(releaseArgs()).toEqual([undefined]);
+  });
+});
+
+// A client that emits `error` when its connection is lost, as node-postgres does.
+// Emitting without a listener throws, as it does in the driver.
+describe('runInRoleTransaction with a client that emits its loss', () => {
+  const LOSS = new Error('Connection terminated unexpectedly');
+
+  /** `loseOn` answers that query and then loses the connection. */
+  function makeEmitter(loseOn?: string) {
+    const { client, calls, releaseArgs } = makeClient();
+    const emitter = new EventEmitter();
+    let lost = false;
+    const query = ((text: string, values?: unknown[]) => {
+      if (lost) return Promise.reject(new Error('not queryable'));
+      const answer = client.query(text, values);
+      if (text === loseOn) {
+        lost = true;
+        emitter.emit('error', LOSS);
+        emitter.emit('error', new Error('a second event for the same loss'));
+      }
+      return answer;
+    }) as PoolClient['query'];
+    // The pool listens again once it has the client back.
+    const release = (err?: boolean | Error): void => {
+      client.release(err);
+      emitter.on('error', () => undefined);
+    };
+    const pooled = Object.assign(emitter, { query, release });
+    return { pooled, calls, releaseArgs };
+  }
+
+  it('listens while the client is in use, and only then', async () => {
+    const { pooled, releaseArgs } = makeEmitter();
+    const during = await runInRoleTransaction(poolOf(pooled), TX, async () =>
+      pooled.listenerCount('error'),
+    );
+    expect(during).toBe(1);
+    // The one that is left is the pool's own.
+    expect(pooled.listenerCount('error')).toBe(1);
+    expect(releaseArgs()).toEqual([undefined]);
+  });
+
+  it('rejects and destroys the client when it is lost between two queries', async () => {
+    const { pooled, calls, releaseArgs } = makeEmitter('SELECT 1');
+    await expect(
+      runInRoleTransaction(poolOf(pooled), TX, (db) => db.query('SELECT 1')),
+    ).rejects.toThrow('not queryable');
+    expect(calls.map((c) => c.text)).not.toContain('COMMIT');
+    expect(releaseArgs()).toEqual([expect.any(Error)]);
+    expect(pooled.listenerCount('error')).toBe(1);
+  });
+
+  it('returns the result and destroys the client when it is lost after COMMIT', async () => {
+    const { pooled, releaseArgs } = makeEmitter('COMMIT');
+    await expect(runInRoleTransaction(poolOf(pooled), TX, async () => 42)).resolves.toBe(42);
+    expect(releaseArgs()).toEqual([LOSS]);
+  });
+
+  it('does not touch the client once it is released', async () => {
+    const { pooled } = makeEmitter();
+    const { proxy, revoke } = Proxy.revocable(pooled, {
+      get: (target, key) =>
+        key === 'release'
+          ? (err?: boolean | Error) => {
+              target.release(err);
+              revoke();
+            }
+          : Reflect.get(target, key),
+    });
+    await expect(runInRoleTransaction(poolOf(proxy), TX, async () => 42)).resolves.toBe(42);
+  });
+
+  it('works with a client that refuses the event', async () => {
+    const { client, releaseArgs } = makeClient();
+    const refusing = Object.assign(client, {
+      on: (event: string) => {
+        throw new Error(`unsupported event ${event}`);
+      },
+      removeListener: () => undefined,
+    });
+    await expect(runInRoleTransaction(poolOf(refusing), TX, async () => 42)).resolves.toBe(42);
+    expect(releaseArgs()).toEqual([undefined]);
+  });
+
+  describe('on stderr', () => {
+    const LINE = ['[@kozou/core] lost one or more database connections that were in use'];
+    let warn: MockInstance<typeof console.warn>;
+    // A fresh module each time, because it remembers when it last reported.
+    let run: typeof runInRoleTransaction;
+
+    beforeEach(async () => {
+      vi.resetModules();
+      run = (await import('../src/roleTransaction.js')).runInRoleTransaction;
+      warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      vi.useFakeTimers({ toFake: ['performance'] });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+      warn.mockRestore();
+    });
+
+    it.each(['SET LOCAL ROLE "app_reader"', 'SELECT 1', 'COMMIT'])(
+      'reports a loss after %s',
+      async (loseOn) => {
+        const { pooled } = makeEmitter(loseOn);
+        await run(poolOf(pooled), TX, (db) => db.query('SELECT 1')).catch(() => undefined);
+        expect(warn.mock.calls).toEqual([LINE]);
+      },
+    );
+
+    it('reports a loss that another error hides from the caller', async () => {
+      const { pooled } = makeEmitter('ROLLBACK');
+      const boom = new Error('duplicate key');
+      await expect(
+        run(poolOf(pooled), TX, async () => {
+          throw boom;
+        }),
+      ).rejects.toBe(boom);
+      expect(warn.mock.calls).toEqual([LINE]);
+    });
+
+    it('writes one line for the connections lost together, and another one later', async () => {
+      const lose = () => run(poolOf(makeEmitter('COMMIT').pooled), TX, async () => undefined);
+      await Promise.all(Array.from({ length: 10 }, lose));
+      expect(warn.mock.calls).toEqual([LINE]);
+      vi.advanceTimersByTime(1_000);
+      await lose();
+      expect(warn.mock.calls).toEqual([LINE, LINE]);
+    });
   });
 });

@@ -22,6 +22,7 @@ import {
   type KozouConfig,
   resolveMcpGuardOptions,
 } from '../config.js';
+import { surviveConnectionLoss } from './connection-loss.js';
 
 export type McpOptions = {
   stdio?: boolean;
@@ -58,6 +59,7 @@ async function buildExecution(config: KozouConfig, authOn: boolean): Promise<Mcp
   // Write-capable pool, distinct from the SchemaCache's read-only introspection
   // client. The login role must be able to SET ROLE to the target role.
   const pool = new pg.Pool({ connectionString: config.database.url });
+  surviveConnectionLoss(pool, '[kozou mcp]');
   return {
     pool,
     ...(exec.role === undefined ? {} : { role: exec.role }),

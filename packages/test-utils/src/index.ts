@@ -200,3 +200,11 @@ export {
   type JwksServer,
   type RefusalCase,
 } from './jwt.js';
+
+export {
+  named,
+  startEndingServer,
+  terminateBackends,
+  uncaughtDuring,
+  waitForBackend,
+} from './connectionLoss.js';
