@@ -65,8 +65,9 @@ export type StartApiServerOptions = {
    *  always accepts the loopback names and a specific bind host; a bind-all
    *  address (`0.0.0.0`) adds nothing. List here what a reverse proxy, a tunnel
    *  or another container sends instead. Matching is on the hostname alone, so
-   *  a `host:port` entry contributes its host part. Not used when every request
-   *  needs a token. */
+   *  a `host:port` entry contributes its host part. When every request needs a
+   *  token the names are not compared, but an entry that names no host still
+   *  stops the server from starting. */
   allowedHosts?: string[];
   /** Version string advertised in `GET /`. */
   version?: string;
@@ -322,14 +323,15 @@ export async function startApiServer(opts: StartApiServerOptions): Promise<ApiSe
   // server that answers a request without a token. Where every request needs
   // one, a page that is not the operator's has none to send and gets 401, while
   // a check by name would refuse the clients of every deployment behind a
-  // proxy that keeps the original Host.
-  const guard =
-    opts.auth === undefined || opts.auth.anonRole !== undefined
-      ? buildRebindingGuard(host, { allowedHosts: opts.allowedHosts })
-      : undefined;
+  // proxy that keeps the original Host. Asked for every request, because the
+  // authenticator reads `anonRole` from this same object for every request.
+  const auth = opts.auth;
+  const answersWithoutToken = (): boolean =>
+    authenticator === undefined || auth?.anonRole !== undefined;
+  const guard = buildRebindingGuard(host, { allowedHosts: opts.allowedHosts });
   const httpServer = createServer((req, res) => {
     // Before the body is read, and before a connection is taken.
-    const rejection = guard === undefined ? null : validateRebindingHeaders(req, guard);
+    const rejection = answersWithoutToken() ? validateRebindingHeaders(req, guard) : null;
     if (rejection !== null) {
       respondError(res, forbidden(rejection));
       return;
@@ -348,7 +350,7 @@ export async function startApiServer(opts: StartApiServerOptions): Promise<ApiSe
 
   const boundPort = (httpServer.address() as AddressInfo).port;
   process.stderr.write(`${prefix} REST API listening on http://${host}:${boundPort}\n`);
-  if (guard !== undefined) {
+  if (answersWithoutToken()) {
     process.stderr.write(
       `${prefix} accepting requests for the Host names ${[...guard.hostnames].join(', ')}` +
         ` (add more with allowedHosts; api.allowedHosts in kozou.config.yaml)\n`,

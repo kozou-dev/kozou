@@ -314,7 +314,8 @@ await startApiServer({ schema, db: pool, host: '0.0.0.0', allowedHosts: ['api.in
 Entries are hostnames, and the port is not compared. The check is about web
 pages, whose browser fills in these headers. It is no access control: any other
 client can send the name it likes. Where every request needs a token, the
-headers are not checked. `createApiRequestListener`, for mounting the API on
+headers are not checked, but an `allowedHosts` entry that names no host still
+stops the server from starting. `createApiRequestListener`, for mounting the API on
 your own server, does not check them either, because it does not know your
 server's names; `buildRebindingGuard` and `validateRebindingHeaders` in
 `@kozou/core/net` are there for that.
@@ -334,7 +335,9 @@ Set `auth.anonRole` to allow **anonymous access**: a request that carries no
 `Authorization` header runs under that role (with empty claims) so your RLS
 policies decide what an anonymous caller sees, instead of a `401`. Only a
 fully absent header is anonymous — a present but invalid/expired token is
-still `401`, never silently downgraded. The login role must be `GRANT`ed
+still `401`, never silently downgraded. The `Host` and `Origin` check above
+comes first, so a request to a name the server does not know gets `403`
+whatever token it carries. The login role must be `GRANT`ed
 membership in the anonymous role.
 
 Set `auth.jwt.jwksUri` to verify against a provider's **remote JWKS endpoint**

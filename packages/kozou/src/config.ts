@@ -515,8 +515,9 @@ const apiSchema = z
     // passes on another name: a reverse proxy, a tunnel, a name in the hosts
     // file. Without an `auth` block, or with an `auth.anonRole`, the server
     // refuses every other name; otherwise every request needs a token and the
-    // list is not used. Matching is on the hostname and port-agnostic, as it is
-    // for `server.mcp.http.allowedHosts`.
+    // names are not compared, though an unusable entry is still refused.
+    // Matching is on the hostname and port-agnostic, as it is for
+    // `server.mcp.http.allowedHosts`.
     allowedHosts: z.array(z.string().min(1)).optional(),
   })
   .prefault({})
@@ -962,7 +963,8 @@ function injectServerOverridesFromEnv(
 
 // KOZOU_API_ALLOWED_HOSTS, the environment route to `api.allowedHosts`
 // (comma-separated; an empty or blank value reads as unset). It wins over the
-// file, like the server overrides above.
+// file, like the server overrides above. It replaces that one key: an `api`
+// that is not a mapping is left as it is, for the schema to refuse.
 function injectApiOverridesFromEnv(
   raw: unknown,
   env: NodeJS.ProcessEnv,
@@ -970,11 +972,11 @@ function injectApiOverridesFromEnv(
 ): unknown {
   const allowedHosts = splitList(env.KOZOU_API_ALLOWED_HOSTS);
   if (allowedHosts === undefined) return raw;
-  const asObj = (v: unknown): Record<string, unknown> =>
-    v !== null && typeof v === 'object' ? { ...(v as Record<string, unknown>) } : {};
+  const obj = raw !== null && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const api = obj.api === undefined ? {} : obj.api;
+  if (api === null || typeof api !== 'object' || Array.isArray(api)) return raw;
   envUsed.push('KOZOU_API_ALLOWED_HOSTS');
-  const obj = asObj(raw);
-  return { ...obj, api: { ...asObj(obj.api), allowedHosts } };
+  return { ...obj, api: { ...api, allowedHosts } };
 }
 
 function splitList(value: string | undefined): string[] | undefined {

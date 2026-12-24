@@ -198,11 +198,11 @@ request can read and write.
 
 Without `auth`, or with an `anonRole`, the backend answers only requests
 addressed to `127.0.0.1`, `localhost` or `[::1]` and refuses any other `Host`
-or `Origin` name with `403`. If something on the same machine passes on another
-name, such as a reverse proxy or a tunnel, add that name to `api.allowedHosts`
-in `kozou.config.yaml`, or to `KOZOU_API_ALLOWED_HOSTS` (comma-separated, used
-in place of the list in the file). The bundled Admin UI needs nothing: it calls
-the backend at `127.0.0.1`.
+or `Origin` name with `403`, before it looks at a token. If something on the
+same machine passes on another name, such as a reverse proxy or a tunnel, add
+that name to `api.allowedHosts` in `kozou.config.yaml`, or to
+`KOZOU_API_ALLOWED_HOSTS` (comma-separated, used in place of the list in the
+file). The bundled Admin UI needs nothing: it calls the backend at `127.0.0.1`.
 
 ```yaml
 auth:
@@ -238,7 +238,7 @@ With no `auth:` block, the section is built instead from
 malformed). A role outside `allowedRoles` gets `403`. A request with
 no token gets `401` unless `anonRole` is set, in which case it runs under
 that role and your RLS policies decide what it sees (a present but invalid
-token is always `401`). The login role of `database.url` must be `GRANT`ed
+token gets `401`, never that role). The login role of `database.url` must be `GRANT`ed
 membership in every allowed role, and in `anonRole` when set.
 
 #### The bundled Admin UI

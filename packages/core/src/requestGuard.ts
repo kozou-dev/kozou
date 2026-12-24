@@ -22,9 +22,9 @@ const LOOPBACK_HOSTNAMES = ['127.0.0.1', 'localhost', '::1'];
 /** The hostname portion of a `Host` header value, lowercased (hostnames are
  *  case-insensitive) with the port and any IPv6 brackets removed:
  *  `127.0.0.1:3334` -> `127.0.0.1`, `[::1]:3334` -> `::1`, `LOCALHOST` ->
- *  `localhost`. A bind host or a configured entry goes through it too, and
- *  those spell an IPv6 address without brackets: more than one colon is an
- *  address, not a name and a port. '' when no hostname can be read. */
+ *  `localhost`. Configured values go through it too, and those spell an IPv6
+ *  address without brackets: more than one colon is an address, not a name and
+ *  a port. '' when no hostname can be read. */
 function hostnameOf(value: string): string {
   const lower = value.toLowerCase();
   if (lower.startsWith('[')) {
@@ -47,6 +47,23 @@ function hostnameOf(value: string): string {
 function canonicalIpv6(address: string): string {
   try {
     return new URL(`http://[${address.split('%', 1)[0]}]/`).hostname.slice(1, -1);
+  } catch {
+    return '';
+  }
+}
+
+/** The hostname of a configured value: a bind host or an `allowedHosts` entry.
+ *  A name outside ASCII comes out in the `xn--` form, because that is what a
+ *  browser sends for it. Only configured values are converted. The `Host` of a
+ *  request is compared as it arrives, since no browser sends one outside ASCII.
+ *  '' when no hostname can be read. */
+function configuredHostname(value: string): string {
+  const name = hostnameOf(value);
+  if (/^\p{ASCII}*$/u.test(name)) return name;
+  // The conversion goes through a URL, where these would end the name early.
+  if (/[#?\\]/.test(name)) return '';
+  try {
+    return hostnameOf(new URL(`http://${name}/`).hostname);
   } catch {
     return '';
   }
@@ -78,9 +95,9 @@ export function buildRebindingGuard(
   // Added whether or not it is loopback: a client of a `127.0.0.2` bind sends
   // `Host: 127.0.0.2`, which none of the fixed names spells. A bind-all address
   // cannot be enumerated and adds nothing.
-  const bound = hostnameOf(host);
+  const bound = configuredHostname(host);
   if (!BIND_ALL_HOSTS.has(bound)) hostnames.add(bound);
-  for (const h of opts.allowedHosts ?? []) hostnames.add(hostnameOf(h));
+  for (const h of opts.allowedHosts ?? []) hostnames.add(configuredHostname(h));
   const allowedOrigins =
     opts.allowedOrigins && opts.allowedOrigins.length > 0 ? new Set(opts.allowedOrigins) : undefined;
   return { hostnames, allowedOrigins };
@@ -101,7 +118,7 @@ export function unusableAllowedHostReason(entry: string): string | undefined {
   if (entry.includes('/') || entry.includes('@')) {
     return 'it is a URL or carries a path — this takes a bare hostname, optionally with a port';
   }
-  return hostnameOf(entry) === '' ? 'no hostname can be read from it' : undefined;
+  return configuredHostname(entry) === '' ? 'no hostname can be read from it' : undefined;
 }
 
 /** Throw on the first `allowedHosts` entry that cannot name a host. An entry is

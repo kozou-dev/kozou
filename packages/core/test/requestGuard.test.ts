@@ -106,6 +106,24 @@ describe('validateRebindingHeaders', () => {
     }
   });
 
+  it('takes a configured name outside ASCII in the form a browser sends', () => {
+    const name = 'b\u00fccher.example';
+    for (const guard of [
+      buildRebindingGuard('0.0.0.0', { allowedHosts: [`${name.toUpperCase()}:8443`] }),
+      buildRebindingGuard(`${name}.`),
+    ]) {
+      const host = 'xn--bcher-kva.example';
+      expect(validateRebindingHeaders(asReq({ host, origin: `https://${host}` }), guard)).toBeNull();
+      expect(validateRebindingHeaders(asReq({ host: 'xn--other.example' }), guard)).toBe(HOST);
+    }
+  });
+
+  it('does not convert the Host of a request: a browser never sends one outside ASCII', () => {
+    // U+00BA becomes an "o" in the conversion of an internationalized name.
+    const guard = buildRebindingGuard('127.0.0.1');
+    expect(validateRebindingHeaders(asReq({ host: 'l\u00bacalh\u00bast' }), guard)).toBe(HOST);
+  });
+
   it('refuses a Host that only resembles an allowed one', () => {
     const guard = buildRebindingGuard('127.0.0.1');
     for (const host of [
@@ -173,6 +191,7 @@ describe('unusableAllowedHostReason', () => {
       '192.168.1.10',
       '[fd00::5]:3334',
       'fd00::5',
+      'b\u00fccher.example:3334',
     ]) {
       expect(unusableAllowedHostReason(entry), entry).toBeUndefined();
     }
@@ -182,7 +201,15 @@ describe('unusableAllowedHostReason', () => {
     for (const entry of ['https://mcp.internal', 'mcp.internal/mcp', 'user@mcp.internal']) {
       expect(unusableAllowedHostReason(entry), entry).toMatch(/is a URL or carries a path/);
     }
-    for (const entry of ['', ':3334', '[]', '[mcp.internal]', 'mcp.internal:3334:1']) {
+    for (const entry of [
+      '',
+      ':3334',
+      '[]',
+      '[mcp.internal]',
+      'mcp.internal:3334:1',
+      'b\u00fccher example',
+      'b\u00fccher#example',
+    ]) {
       expect(unusableAllowedHostReason(entry), entry).toBe('no hostname can be read from it');
     }
   });

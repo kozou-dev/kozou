@@ -124,13 +124,14 @@ REST port at all, only the Admin UI (3333) and the MCP endpoint (3334), both on
 host loopback. What it leaves is a loopback service, not a private one: anything
 sharing that loopback reaches it — other processes on your machine when you run
 `kozou dev` directly, other processes in the container under compose — and it
-carries no authentication until you configure `auth`. It refuses requests
-addressed to any name but a loopback one, so a proxy or a tunnel on that machine
-that passes on its own name needs `api.allowedHosts`. To serve REST to your own
-clients, run it yourself: `@kozou/api` is published on npm (its wire format and
-OpenAPI are a stable v1.0 contract), and `startApiServer` takes `host` / `port`
-alongside the opt-in JWT + RLS `auth` config, which also needs a `pool`, and
-`allowedHosts` for the names it is reached at without a token. See the
+carries no authentication until you configure `auth`. Unless every request needs
+a token, it refuses requests addressed to any name but a loopback one, so a proxy
+or a tunnel on that machine that passes on its own name needs `api.allowedHosts`.
+To serve REST to your own clients, run it yourself: `@kozou/api` is published on
+npm (its wire format and OpenAPI are a stable v1.0 contract), and
+`startApiServer` takes `host` / `port` alongside the opt-in JWT + RLS `auth`
+config, which also needs a `pool`, and `allowedHosts` for the names it is
+reached at without a token. See the
 [`@kozou/api` README](packages/api/README.md#security-boundary), and do not put
 the unauthenticated default on a network.
 

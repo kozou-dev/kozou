@@ -13,6 +13,7 @@ import {
   signServiceToken,
   startApiServer,
   type ApiServerHandle,
+  type AuthConfig,
   type ConnectionPool,
   type StartApiServerOptions,
 } from '../src/index.js';
@@ -253,6 +254,12 @@ describe('REST server allowedHosts', () => {
     expect((await write('api.example.com', 'https://other.example')).status).toBe(403);
   });
 
+  it('takes a name outside ASCII, which a browser sends in its xn-- form', async () => {
+    const { port } = await boot({ allowedHosts: ['b\u00fccher.example'] });
+    const headers = { host: 'xn--bcher-kva.example', origin: 'https://xn--bcher-kva.example' };
+    expect((await send(port, { headers })).status).toBe(200);
+  });
+
   it.each([
     ['a URL', 'https://user:s3cr3t-pw@api.example.com', /it is a URL or carries a path/],
     ['no hostname', ':3335', /no hostname can be read from it/],
@@ -295,6 +302,29 @@ describe('REST server with auth', () => {
     // The control: the same request under its own name runs as the role.
     expect((await send(port, { headers: { host: 'localhost' } })).status).toBe(200);
     expect(taken()).toBe(1);
+  });
+
+  it('follows an anonRole that is set or cleared on the auth object after startup', async () => {
+    // The authenticator reads the same object for every request, so the two
+    // cannot disagree about whether a request without a token is answered.
+    const { pool, taken } = fakePool();
+    const auth: AuthConfig = { jwt: { secret } };
+    const { port } = await boot({ pool, auth });
+    const status = async (host: string): Promise<number> =>
+      (await send(port, { headers: { host } })).status;
+    expect(await status('other.example')).toBe(401);
+    auth.anonRole = 'web_anon';
+    expect(await status('other.example')).toBe(403);
+    expect(taken()).toBe(0);
+    expect(await status('localhost')).toBe(200);
+    delete auth.anonRole;
+    expect(await status('other.example')).toBe(401);
+  });
+
+  it('refuses an unusable allowedHosts entry even when every request needs a token', async () => {
+    const { pool } = fakePool();
+    const attempt = boot({ pool, auth: { jwt: { secret } }, allowedHosts: [':3335'] });
+    await expect(attempt).rejects.toThrow('allowedHosts[0] is not usable');
   });
 
   it('leaves the headers alone when every request needs a token', async () => {

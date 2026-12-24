@@ -415,6 +415,22 @@ api:
     }
   });
 
+  it.each(['false', 'null', '[api.example]', 'text'])(
+    'still refuses `api: %s` when KOZOU_API_ALLOWED_HOSTS is set',
+    async (value) => {
+      const dir = await makeTempDir();
+      const file = await writeYaml(
+        dir,
+        `database:\n  url: postgres://u:p@localhost:5432/x\napi: ${value}\n`,
+      );
+      for (const env of [{}, { KOZOU_API_ALLOWED_HOSTS: 'api.internal' }]) {
+        const thrown = await captureConfigError({ path: file, env });
+        expect(thrown.issues.map((i) => i.path)).toEqual(['api']);
+        expect(thrown.envSources ?? []).not.toContain('KOZOU_API_ALLOWED_HOSTS');
+      }
+    },
+  );
+
   it('refuses an unusable api.allowedHosts entry by its index, and names the env var', async () => {
     const thrown = await captureConfigError({
       skipFile: true,
