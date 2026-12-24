@@ -26,17 +26,23 @@ const LOOPBACK_HOSTNAMES = ['127.0.0.1', 'localhost', '::1'];
  *  address without brackets: more than one colon is an address, not a name and
  *  a port. '' when no hostname can be read. */
 function hostnameOf(value: string): string {
-  const lower = value.toLowerCase();
-  if (lower.startsWith('[')) {
-    const end = lower.indexOf(']');
-    return end === -1 ? '' : canonicalIpv6(lower.slice(1, end));
+  return withoutFinalDot(withoutPort(value.toLowerCase()));
+}
+
+function withoutPort(value: string): string {
+  if (value.startsWith('[')) {
+    const end = value.indexOf(']');
+    return end === -1 ? '' : canonicalIpv6(value.slice(1, end));
   }
-  const colon = lower.indexOf(':');
-  if (colon !== lower.lastIndexOf(':')) return canonicalIpv6(lower);
-  const name = colon === -1 ? lower : lower.slice(0, colon);
-  // A single trailing dot names the same host (the absolute form of the FQDN),
-  // so it is stripped on both sides of the comparison: an `advertisedUrl` of
-  // `https://mcp.example.com./mcp` must still match `Host: mcp.example.com`.
+  const colon = value.indexOf(':');
+  if (colon !== value.lastIndexOf(':')) return canonicalIpv6(value);
+  return colon === -1 ? value : value.slice(0, colon);
+}
+
+/** A single trailing dot names the same host (the absolute form of the FQDN),
+ *  so it is stripped on both sides of the comparison: an `advertisedUrl` of
+ *  `https://mcp.example.com./mcp` must still match `Host: mcp.example.com`. */
+function withoutFinalDot(name: string): string {
   return name.length > 1 && name.endsWith('.') ? name.slice(0, -1) : name;
 }
 
@@ -58,12 +64,14 @@ function canonicalIpv6(address: string): string {
  *  request is compared as it arrives, since no browser sends one outside ASCII.
  *  '' when no hostname can be read. */
 function configuredHostname(value: string): string {
-  const name = hostnameOf(value);
-  if (/^\p{ASCII}*$/u.test(name)) return name;
+  if (/^\p{ASCII}*$/u.test(value)) return hostnameOf(value);
+  // As it was written: the conversion has a lowercasing of its own, which
+  // differs from `toLowerCase` for some letters.
+  const name = withoutPort(value);
   // The conversion goes through a URL, where these would end the name early.
   if (/[#?\\]/.test(name)) return '';
   try {
-    return hostnameOf(new URL(`http://${name}/`).hostname);
+    return withoutFinalDot(new URL(`http://${name}/`).hostname);
   } catch {
     return '';
   }

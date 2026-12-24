@@ -81,12 +81,13 @@ HTTP server on 3334 by default (override via `server.ui` /
 tears them down. This is the command behind the `kozou` service in
 the scaffolded `docker-compose.yml`.
 
-The Admin UI has no login, so it answers only under a name it knows:
-the loopback names, a specific `server.ui.host`, and the hostname of
-`ORIGIN` (or `KOZOU_ORIGIN`; `http://localhost:<ui port>` when neither
-is set). Any other `Host`, or an `Origin` header that names another
-host, gets `403`. If you open the Admin UI at another address, set
-`ORIGIN` to that URL, which form submissions need anyway. For a further
+The Admin UI has no login, so it serves its pages and takes its forms
+only under a name it knows: the loopback names, a specific
+`server.ui.host`, and the hostname of `ORIGIN` (or `KOZOU_ORIGIN`;
+`http://localhost:<ui port>` when neither is set). Under any other
+`Host`, or with an `Origin` header that names another host, they get
+`403`. If you open the Admin UI at another address, set `ORIGIN` to
+that URL, which form submissions need anyway. For a further
 name, use `server.ui.allowedHosts` or `KOZOU_UI_ALLOWED_HOSTS`
 (comma-separated, used in place of the list in the file). The check is
 about web pages, whose browser fills in these headers. It is no access

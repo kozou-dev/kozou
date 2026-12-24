@@ -42,8 +42,19 @@ const uiServerSchema = z
     // bind host and the hostname of ORIGIN. ORIGIN names the one address the UI
     // is opened at; this is for a further one, such as a container name that a
     // health check asks for. Matching is on the hostname and port-agnostic, as
-    // it is for `server.mcp.http.allowedHosts`.
-    allowedHosts: z.array(z.string().min(1)).optional(),
+    // it is for `server.mcp.http.allowedHosts`. The list reaches the UI process
+    // as one comma-separated variable, so an entry has to survive that.
+    allowedHosts: z
+      .array(
+        z
+          .string()
+          .min(1)
+          .regex(
+            /^[^\s,\p{Cc}]*$/u,
+            'a hostname holds no comma, white space or control character',
+          ),
+      )
+      .optional(),
   })
   .prefault({})
   .superRefine((ui, ctx) => {
@@ -945,17 +956,17 @@ function injectServerOverridesFromEnv(
 
   const obj = asObj(raw);
   const server = asObj(obj.server);
-  if (uiHost || uiAllowedHosts !== undefined) {
+  if (uiHost) {
     const ui = asObj(server.ui);
-    if (uiHost) {
-      ui.host = uiHost;
-      envUsed.push('KOZOU_UI_HOST');
-    }
-    if (uiAllowedHosts !== undefined) {
-      ui.allowedHosts = uiAllowedHosts;
-      envUsed.push('KOZOU_UI_ALLOWED_HOSTS');
-    }
+    ui.host = uiHost;
     server.ui = ui;
+    envUsed.push('KOZOU_UI_HOST');
+  }
+  // Replaces that one key: a `ui` that is not a mapping is left as it is, for
+  // the schema to refuse.
+  if (uiAllowedHosts !== undefined && (server.ui === undefined || isMapping(server.ui))) {
+    server.ui = { ...server.ui, allowedHosts: uiAllowedHosts };
+    envUsed.push('KOZOU_UI_ALLOWED_HOSTS');
   }
   if (mcpHost || mcpEnabled !== undefined || mcpAdvertisedUrl || mcpAllowedHosts !== undefined) {
     const mcp = asObj(server.mcp);
@@ -995,10 +1006,13 @@ function injectApiOverridesFromEnv(
   const allowedHosts = splitList(env.KOZOU_API_ALLOWED_HOSTS);
   if (allowedHosts === undefined) return raw;
   const obj = raw !== null && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
-  const api = obj.api === undefined ? {} : obj.api;
-  if (api === null || typeof api !== 'object' || Array.isArray(api)) return raw;
+  if (obj.api !== undefined && !isMapping(obj.api)) return raw;
   envUsed.push('KOZOU_API_ALLOWED_HOSTS');
-  return { ...obj, api: { ...api, allowedHosts } };
+  return { ...obj, api: { ...obj.api, allowedHosts } };
+}
+
+function isMapping(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 function splitList(value: string | undefined): string[] | undefined {

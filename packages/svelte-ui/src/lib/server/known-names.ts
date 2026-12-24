@@ -27,8 +27,9 @@ export function buildAdminUiGuard(settings: {
     settings.allowedHosts,
     '[@kozou/svelte-ui] KOZOU_UI_ALLOWED_HOSTS:',
   );
-  // An ORIGIN that is not a URL is the adapter's to refuse at startup.
-  const own = URL.parse(settings.origin ?? '')?.hostname;
+  // Trimmed as the adapter trims it. An ORIGIN that is not a URL is the
+  // adapter's to refuse at startup.
+  const own = URL.parse(settings.origin?.trim() ?? '')?.hostname;
   return buildRebindingGuard(settings.host ?? '0.0.0.0', {
     allowedHosts: own ? [own, ...settings.allowedHosts] : settings.allowedHosts,
   });

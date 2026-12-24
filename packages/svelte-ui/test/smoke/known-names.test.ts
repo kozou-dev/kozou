@@ -89,7 +89,11 @@ describe.skipIf(skip)('the names the built Admin UI answers to', () => {
   });
 
   it.each(['HEAD', 'POST', 'PUT', 'DELETE', 'OPTIONS'])('refuses %s under another name', async (method) => {
-    expect(await status('other.example', '/tables/public.orders', {}, method)).toBe(403);
+    // With the UI's own Origin, because SvelteKit answers a write without it
+    // with a 403 of its own, under any name.
+    const own = { origin: 'https://admin.example.com' };
+    expect(await status('localhost', '/tables/public.orders', own, method)).toBe(500);
+    expect(await status('other.example', '/tables/public.orders', own, method)).toBe(403);
   });
 
   it('does not start with an entry that names no host', async () => {

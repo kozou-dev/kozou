@@ -118,6 +118,27 @@ describe('validateRebindingHeaders', () => {
     }
   });
 
+  it('converts a configured name as it was written, like the URL of a page', () => {
+    // A capital sigma that ends a word: lowercased first, it becomes another
+    // letter, and so another name.
+    const name = '\u039f\u03a3-test.example';
+    const host = new URL(`https://${name}`).hostname;
+    const otherName = new URL(`https://${name.toLowerCase()}`).hostname;
+    expect(otherName).not.toBe(host);
+    const guard = buildRebindingGuard('0.0.0.0', { allowedHosts: [`${name}:8443`] });
+    expect(validateRebindingHeaders(asReq({ host, origin: `https://${host}` }), guard)).toBeNull();
+    expect(validateRebindingHeaders(asReq({ host: otherName }), guard)).toBe(HOST);
+  });
+
+  it('drops one final dot from a configured name, in either spelling of it', () => {
+    for (const name of ['b\u00fccher.example', 'xn--bcher-kva.example']) {
+      const once = buildRebindingGuard('0.0.0.0', { allowedHosts: [`${name}.`] });
+      const twice = buildRebindingGuard('0.0.0.0', { allowedHosts: [`${name}..`] });
+      expect(once.hostnames).toContain('xn--bcher-kva.example');
+      expect(twice.hostnames).not.toContain('xn--bcher-kva.example');
+    }
+  });
+
   it('does not convert the Host of a request: a browser never sends one outside ASCII', () => {
     // U+00BA becomes an "o" in the conversion of an internationalized name.
     const guard = buildRebindingGuard('127.0.0.1');

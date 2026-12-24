@@ -472,6 +472,43 @@ server:
     }
   });
 
+  it.each(['false', 'null', '[kozou]', 'text'])(
+    'still refuses `ui: %s` when KOZOU_UI_ALLOWED_HOSTS is set',
+    async (value) => {
+      const dir = await makeTempDir();
+      const file = await writeYaml(
+        dir,
+        `database:\n  url: postgres://u:p@localhost:5432/x\nserver:\n  ui: ${value}\n`,
+      );
+      for (const env of [{}, { KOZOU_UI_ALLOWED_HOSTS: 'kozou' }]) {
+        const thrown = await captureConfigError({ path: file, env });
+        expect(thrown.issues.map((i) => i.path)).toEqual(['server.ui']);
+        expect(thrown.envSources ?? []).not.toContain('KOZOU_UI_ALLOWED_HOSTS');
+      }
+    },
+  );
+
+  it.each(['s3cr3t,b.example', 's3cr3t,:3333', 's3cr3t ', ' ', 's3cr3t\\0mark'])(
+    'refuses the server.ui.allowedHosts entry "%s", which the UI could not read back as one name',
+    async (entry) => {
+      // The list reaches the UI process as one comma-separated variable.
+      const dir = await makeTempDir();
+      const file = await writeYaml(
+        dir,
+        `database:
+  url: postgres://u:p@localhost:5432/x
+server:
+  ui:
+    allowedHosts: [kozou, "${entry}"]
+`,
+      );
+      const thrown = await captureConfigError({ path: file, env: {} });
+      expect(thrown.issues.map((i) => i.path)).toEqual(['server.ui.allowedHosts.1']);
+      expect(thrown.issues[0]?.message).toMatch(/comma, white space or control character/);
+      expect(JSON.stringify(thrown.issues)).not.toContain('s3cr3t');
+    },
+  );
+
   it('refuses an unusable server.ui.allowedHosts entry by its index, and names the env var', async () => {
     const thrown = await captureConfigError({
       skipFile: true,

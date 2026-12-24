@@ -55,6 +55,12 @@ describe('the names the Admin UI answers to', () => {
     expect(outcome(own, { host: 'other.example' })).toBe(403);
   });
 
+  it.each(['\u3000', '\u00a0', '\n'])('reads ORIGIN past white space around it', (space) => {
+    // The node adapter trims it before it parses it, so the server does start.
+    const own = settings({ origin: `${space}https://admin.example.com${space}` });
+    expect(outcome(own, { host: 'admin.example.com' })).toBe('passes');
+  });
+
   it.each([undefined, '', 'admin.example.com', 'not a url'])(
     'takes no name from an ORIGIN of %s',
     (origin) => {

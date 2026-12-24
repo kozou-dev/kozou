@@ -55,13 +55,18 @@ const AUTH_ENV_VARS = [
   'KOZOU_ADAPTER_TOKEN',
 ];
 
+/** The line that forwards a variable to the container, and not a comment that
+ *  shows it. `${VAR:-}`, so an unset host variable arrives as an empty string,
+ *  which loadConfig treats as unset (covered in config.test.ts). */
+function forwardOf(name: string): RegExp {
+  return new RegExp(`^ +${name}: \\$\\{${name}:-\\}$`, 'm');
+}
+
 describe('scaffold templates', () => {
   it('docker-compose.yml forwards every auth env var with an empty-string default', async () => {
     const compose = await readFile(fileURLToPath(composeUrl), 'utf8');
     for (const name of AUTH_ENV_VARS) {
-      // `${VAR:-}` so an unset host variable arrives as an empty string,
-      // which loadConfig treats as unset (covered in config.test.ts).
-      expect(compose).toContain(`${name}: \${${name}:-}`);
+      expect(compose).toMatch(forwardOf(name));
     }
   });
 
@@ -79,8 +84,8 @@ describe('scaffold templates', () => {
         // KOZOU_ADAPTER_URL is part of the documented external-REST opt-out
         // editing, not the default stack.
         if (name === 'KOZOU_ORIGIN' || name === 'KOZOU_ADAPTER_URL') continue;
-        expect(compose, `${label}: ${name} is documented but not forwarded`).toContain(
-          `${name}: \${${name}:-}`,
+        expect(compose, `${label}: ${name} is documented but not forwarded`).toMatch(
+          forwardOf(name),
         );
       }
     }
@@ -112,7 +117,7 @@ describe('scaffold templates', () => {
     for (const { compose: composeAt, envExample: envExampleAt, label } of SHIPPED_STACKS) {
       const compose = await readFile(fileURLToPath(composeAt), 'utf8');
       const envExample = await readFile(fileURLToPath(envExampleAt), 'utf8');
-      expect(compose, `${label}: ${name} is not forwarded`).toContain(`${name}: \${${name}:-}`);
+      expect(compose, `${label}: ${name} is not forwarded`).toMatch(forwardOf(name));
       expect(envExample, `${label}: ${name} is not documented`).toMatch(
         new RegExp(`^#?\\s*${name}=`, 'm'),
       );
@@ -131,7 +136,7 @@ describe('scaffold templates', () => {
       expect(
         compose,
         `${url.pathname}: documents the MCP opt-out but does not forward it`,
-      ).toContain('KOZOU_MCP_HTTP_ENABLED: ${KOZOU_MCP_HTTP_ENABLED:-}');
+      ).toMatch(forwardOf('KOZOU_MCP_HTTP_ENABLED'));
     }
   });
 
