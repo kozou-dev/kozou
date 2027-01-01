@@ -392,6 +392,139 @@ server:
     expect(config.server.mcp.http.allowedHosts).toEqual(['tunnel.example.com']);
   });
 
+  it('KOZOU_API_ALLOWED_HOSTS fills api.allowedHosts and keeps the rest of the block', async () => {
+    const dir = await makeTempDir();
+    const file = await writeYaml(
+      dir,
+      `database:
+  url: postgres://u:p@localhost:5432/x
+api:
+  rpc:
+    allowDefiner: [public.approve]
+`,
+    );
+    const config = await loadConfig({
+      path: file,
+      env: { KOZOU_API_ALLOWED_HOSTS: 'api.internal, tunnel.example.com:8443' },
+    });
+    expect(config.api.allowedHosts).toEqual(['api.internal', 'tunnel.example.com:8443']);
+    expect(config.api.rpc.allowDefiner).toEqual(['public.approve']);
+    for (const raw of ['', '   ', ' , ']) {
+      const unset = await loadConfig({ path: file, env: { KOZOU_API_ALLOWED_HOSTS: raw } });
+      expect(unset.api.allowedHosts).toBeUndefined();
+    }
+  });
+
+  it.each(['false', 'null', '[api.example]', 'text'])(
+    'still refuses `api: %s` when KOZOU_API_ALLOWED_HOSTS is set',
+    async (value) => {
+      const dir = await makeTempDir();
+      const file = await writeYaml(
+        dir,
+        `database:\n  url: postgres://u:p@localhost:5432/x\napi: ${value}\n`,
+      );
+      for (const env of [{}, { KOZOU_API_ALLOWED_HOSTS: 'api.internal' }]) {
+        const thrown = await captureConfigError({ path: file, env });
+        expect(thrown.issues.map((i) => i.path)).toEqual(['api']);
+        expect(thrown.envSources ?? []).not.toContain('KOZOU_API_ALLOWED_HOSTS');
+      }
+    },
+  );
+
+  it('refuses an unusable api.allowedHosts entry by its index, and names the env var', async () => {
+    const thrown = await captureConfigError({
+      skipFile: true,
+      env: {
+        DATABASE_URL: 'postgres://u:p@localhost:5432/x',
+        KOZOU_API_ALLOWED_HOSTS: 'api.internal, https://user:s3cr3t-pw@api.example.com',
+      },
+    });
+    expect(thrown.issues.map((i) => i.path)).toEqual(['api.allowedHosts']);
+    expect(thrown.issues[0]?.message).toContain('api.allowedHosts[1] is not usable: it is a URL');
+    expect(JSON.stringify(thrown.issues)).not.toContain('s3cr3t-pw');
+    expect(thrown.envSources).toContain('KOZOU_API_ALLOWED_HOSTS');
+  });
+
+  it('KOZOU_UI_ALLOWED_HOSTS fills server.ui.allowedHosts and keeps the rest of the block', async () => {
+    const dir = await makeTempDir();
+    const file = await writeYaml(
+      dir,
+      `database:
+  url: postgres://u:p@localhost:5432/x
+server:
+  ui:
+    port: 8080
+    allowedHosts: [admin.example.com]
+`,
+    );
+    const env = { KOZOU_UI_ALLOWED_HOSTS: 'kozou, admin.internal:3333' };
+    const config = await loadConfig({ path: file, env });
+    expect(config.server.ui).toEqual({
+      port: 8080,
+      host: '127.0.0.1',
+      allowedHosts: ['kozou', 'admin.internal:3333'],
+    });
+    // Both shipped compose stacks forward this as `${VAR:-}`, so an empty value
+    // is what every run without it passes.
+    for (const raw of ['', '   ', ' , ']) {
+      const unset = await loadConfig({ path: file, env: { KOZOU_UI_ALLOWED_HOSTS: raw } });
+      expect(unset.server.ui.allowedHosts).toEqual(['admin.example.com']);
+    }
+  });
+
+  it.each(['false', 'null', '[kozou]', 'text'])(
+    'still refuses `ui: %s` when KOZOU_UI_ALLOWED_HOSTS is set',
+    async (value) => {
+      const dir = await makeTempDir();
+      const file = await writeYaml(
+        dir,
+        `database:\n  url: postgres://u:p@localhost:5432/x\nserver:\n  ui: ${value}\n`,
+      );
+      for (const env of [{}, { KOZOU_UI_ALLOWED_HOSTS: 'kozou' }]) {
+        const thrown = await captureConfigError({ path: file, env });
+        expect(thrown.issues.map((i) => i.path)).toEqual(['server.ui']);
+        expect(thrown.envSources ?? []).not.toContain('KOZOU_UI_ALLOWED_HOSTS');
+      }
+    },
+  );
+
+  it.each(['s3cr3t,b.example', 's3cr3t,:3333', 's3cr3t ', ' ', 's3cr3t\\0mark'])(
+    'refuses the server.ui.allowedHosts entry "%s", which the UI could not read back as one name',
+    async (entry) => {
+      // The list reaches the UI process as one comma-separated variable.
+      const dir = await makeTempDir();
+      const file = await writeYaml(
+        dir,
+        `database:
+  url: postgres://u:p@localhost:5432/x
+server:
+  ui:
+    allowedHosts: [kozou, "${entry}"]
+`,
+      );
+      const thrown = await captureConfigError({ path: file, env: {} });
+      expect(thrown.issues.map((i) => i.path)).toEqual(['server.ui.allowedHosts.1']);
+      expect(thrown.issues[0]?.message).toMatch(/comma, white space or control character/);
+      expect(JSON.stringify(thrown.issues)).not.toContain('s3cr3t');
+    },
+  );
+
+  it('refuses an unusable server.ui.allowedHosts entry by its index, and names the env var', async () => {
+    const thrown = await captureConfigError({
+      skipFile: true,
+      env: {
+        DATABASE_URL: 'postgres://u:p@localhost:5432/x',
+        KOZOU_UI_ALLOWED_HOSTS: 'kozou, https://user:s3cr3t-pw@admin.example.com',
+      },
+    });
+    expect(thrown.issues.map((i) => i.path)).toEqual(['server.ui.allowedHosts']);
+    expect(thrown.issues[0]?.message).toContain(
+      'server.ui.allowedHosts[1] is not usable: it is a URL',
+    );
+    expect(JSON.stringify(thrown.issues)).not.toContain('s3cr3t-pw');
+    expect(thrown.envSources).toContain('KOZOU_UI_ALLOWED_HOSTS');
+  });
+
   it('an empty or whitespace-only KOZOU_MCP_HTTP_ADVERTISED_URL reads as unset', async () => {
     // Both shipped compose stacks forward this as `${VAR:-}`, so EVERY
     // scaffolded run passes an empty string. Treating it as a value would fail

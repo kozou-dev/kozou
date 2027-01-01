@@ -78,7 +78,25 @@ Required environment variables (Node 24.15+ on the 24 line, pnpm 9+; see CONTRIB
 - `KOZOU_ADAPTER_URL` — base URL of the backend the `DataAdapter`
   talks to (default `http://localhost:3000`).
 
-Optional, both concerning the "Connect an AI agent" page:
+Optional, for the names the server answers to:
+
+- `KOZOU_UI_ALLOWED_HOSTS` — further hostnames, comma-separated. The
+  Admin UI has no login, so it serves its pages and takes its forms only
+  under a name it knows: the loopback names, a specific `HOST`, and the
+  hostname of `ORIGIN` (the URL you open it at, which form submissions
+  need as well). Under any other `Host`, or with an `Origin` header that
+  names another host, they get `403`, before the schema or a row is read.
+  The built scripts and styles, and the redirect that drops a final slash
+  from a URL, are the same under any name.
+  An entry is a hostname, optionally with a port, and the port is not
+  compared; one that names no host stops the server from starting.
+  `kozou dev` sets this from `server.ui.allowedHosts`.
+  All of this is about the built server. `vite dev` and `vite preview`
+  first compare the name with a list of Vite's own, and their `--host`
+  does not set `HOST`. Under `vite dev`, an entry that names no host
+  fails the requests, not the start.
+
+Optional, concerning the "Connect an AI agent" page:
 
 - `KOZOU_MCP_HTTP_PORT` — port the co-located MCP Streamable HTTP
   server listens on, used to build the copy-paste client config

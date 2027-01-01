@@ -3,7 +3,8 @@
 // synchronously via PageServerLoad / Actions. The TTL + in-flight
 // dedupe live in @kozou/ui-core's SchemaCache; this file is a thin
 // adapter that wires DATABASE_URL into the introspect + buildSchema
-// Context pipeline.
+// Context pipeline. A request to a name the server does not know is refused
+// before any of that (see #lib/server/known-names).
 //
 // `fkRowCache` is a sibling singleton kept alive for the same
 // process lifetime; the detail route resolves each FK column on the
@@ -16,6 +17,8 @@ import { buildSchemaContext } from '@kozou/core';
 import { introspect } from '@kozou/introspect';
 
 import { FkRowCache, SchemaCache } from '@kozou/ui-core';
+
+import { buildAdminUiGuard, refuseUnknownName } from '#lib/server/known-names.js';
 
 const cache = new SchemaCache({
   loader: async () => {
@@ -64,7 +67,15 @@ function parseList(raw: string | undefined): string[] {
 
 const fkRowCache = new FkRowCache();
 
+const guard = buildAdminUiGuard({
+  host: process.env.HOST,
+  origin: process.env.ORIGIN,
+  allowedHosts: parseList(process.env.KOZOU_UI_ALLOWED_HOSTS),
+});
+
 export const handle: Handle = async ({ event, resolve }) => {
+  const refusal = refuseUnknownName(event.request, guard);
+  if (refusal !== undefined) return refusal;
   event.locals.schema = await cache.get();
   event.locals.fkRowCache = fkRowCache;
   return resolve(event);

@@ -821,6 +821,23 @@ describe('buildOpenApiDocument — RPC operations (issue #103)', () => {
     expect(Object.keys(responses).sort()).toEqual(['200', '400', '403', '409']);
   });
 
+  it('gives both causes of a 403: the database, and a Host or Origin the server refuses', () => {
+    // `build()` has the table and view operations, `rpcDoc()` the functions.
+    for (const doc of [build(), rpcDoc()]) {
+      const operations = Object.entries(doc.paths).flatMap(([path, methods]) =>
+        Object.entries(methods).map(([method, operation]) => ({
+          name: `${method} ${path}`,
+          responses: (operation as { responses: Record<string, { description: string }> })
+            .responses,
+        })),
+      );
+      expect(operations.length).toBeGreaterThan(0);
+      for (const { name, responses } of operations) {
+        expect(responses['403']?.description, name).toMatch(/row-level security.*Host or Origin/);
+      }
+    }
+  });
+
   it('uses 204 (not 200) for a void-returning function', () => {
     const responses = (
       rpcDoc().paths['/rpc/public.purge'].post as { responses: Record<string, unknown> }

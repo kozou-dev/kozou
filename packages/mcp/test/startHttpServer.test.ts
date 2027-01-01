@@ -13,7 +13,6 @@ import {
   isLoopbackHost,
   type HttpServerHandle,
 } from '../src/index.js';
-import { buildRebindingGuard, validateRebindingHeaders } from '../src/startHttpServer.js';
 import { isLoopbackHost as coreIsLoopbackHost } from '@kozou/core/net';
 
 /** Write a handcrafted request over a bare socket and return its status. Used
@@ -75,91 +74,6 @@ describe('isLoopbackHost', () => {
     // A second copy is how this package and @kozou/api came to give two
     // answers for one host. Its behaviour is tested where it lives.
     expect(isLoopbackHost).toBe(coreIsLoopbackHost);
-  });
-});
-
-describe('buildRebindingGuard', () => {
-  it('always accepts loopback hostnames (port-agnostic) for a loopback bind', () => {
-    const guard = buildRebindingGuard('127.0.0.1');
-    expect([...guard.hostnames].sort()).toEqual(['127.0.0.1', '::1', 'localhost']);
-    expect(guard.allowedOrigins).toBeUndefined();
-  });
-
-  it('accepts exactly the loopback names for a loopback bind spelled as one of them', () => {
-    // Each spelling is already covered by the fixed names, so nothing is added
-    // for it — and the unbracketed IPv6 forms must not be, because the hostname
-    // read out of `::1` is the empty string.
-    for (const host of ['127.0.0.1', '::1', 'localhost', '::ffff:127.0.0.1']) {
-      expect([...buildRebindingGuard(host).hostnames].sort(), host).toEqual([
-        '127.0.0.1',
-        '::1',
-        'localhost',
-      ]);
-    }
-  });
-
-  it('adds a loopback bind host that the fixed names do not spell', () => {
-    // Whether to add the bound host is a question of spelling, not of locality:
-    // `127.0.0.2` is loopback, and its clients send `Host: 127.0.0.2`, which
-    // none of the fixed names matches.
-    expect(buildRebindingGuard('127.0.0.2').hostnames.has('127.0.0.2')).toBe(true);
-  });
-
-  it('adds the bound hostname for a specific non-loopback bind', () => {
-    const guard = buildRebindingGuard('mcp.internal');
-    expect(guard.hostnames.has('mcp.internal')).toBe(true);
-    // Loopback names are still accepted.
-    expect(guard.hostnames.has('localhost')).toBe(true);
-  });
-
-  it('keeps loopback hostnames for a bind-all address (still guards rebinding)', () => {
-    // 0.0.0.0 cannot be enumerated, but loopback hostnames stay allowed so the
-    // common (Docker-mapped) loopback access works while attacker hostnames are
-    // still refused.
-    expect([...buildRebindingGuard('0.0.0.0').hostnames].sort()).toEqual([
-      '127.0.0.1',
-      '::1',
-      'localhost',
-    ]);
-    expect([...buildRebindingGuard('::').hostnames].sort()).toEqual(['127.0.0.1', '::1', 'localhost']);
-  });
-
-  it('adds allowedHosts hostnames and takes an exact allowedOrigins list', () => {
-    const guard = buildRebindingGuard('0.0.0.0', {
-      allowedHosts: ['mcp.example.com:3334'],
-      allowedOrigins: ['https://app.example.com'],
-    });
-    expect(guard.hostnames.has('mcp.example.com')).toBe(true);
-    expect([...(guard.allowedOrigins ?? [])]).toEqual(['https://app.example.com']);
-  });
-});
-
-describe('validateRebindingHeaders', () => {
-  const asReq = (headers: Record<string, string>): Parameters<typeof validateRebindingHeaders>[0] =>
-    ({ headers }) as unknown as Parameters<typeof validateRebindingHeaders>[0];
-
-  it('refuses an empty Host even when the guard set holds the empty string', () => {
-    // `assertUsableAllowedHosts` keeps such an entry out of a configured server,
-    // so this is the case that stays reachable only if guard construction
-    // regresses — asserted here rather than assumed, since the request-path
-    // test cannot produce it.
-    const guard = buildRebindingGuard('127.0.0.1', { allowedHosts: [''] });
-    expect(guard.hostnames.has('')).toBe(true);
-    expect(validateRebindingHeaders(asReq({ host: '' }), guard)).toBe(
-      'Host header is not allowed for this server.',
-    );
-  });
-
-  it('refuses a missing Host header', () => {
-    const guard = buildRebindingGuard('127.0.0.1');
-    expect(validateRebindingHeaders(asReq({}), guard)).toBe(
-      'Host header is not allowed for this server.',
-    );
-  });
-
-  it('allows an allowed Host', () => {
-    const guard = buildRebindingGuard('127.0.0.1');
-    expect(validateRebindingHeaders(asReq({ host: 'localhost:3334' }), guard)).toBeNull();
   });
 });
 

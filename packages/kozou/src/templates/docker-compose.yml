@@ -56,6 +56,13 @@ services:
       # They default to loopback when run outside a container.
       KOZOU_UI_HOST: 0.0.0.0
       KOZOU_MCP_HTTP_HOST: 0.0.0.0
+      # Hostnames the Admin UI should also answer to, comma-separated. It answers
+      # to the loopback names and the hostname in ORIGIN above, and refuses any
+      # other with 403. This is for a further one, such as this service's name
+      # when another container asks for it. A bare hostname, optionally with a
+      # port — a URL or a path is refused at startup.
+      # KOZOU_UI_ALLOWED_HOSTS=kozou,admin.internal
+      KOZOU_UI_ALLOWED_HOSTS: ${KOZOU_UI_ALLOWED_HOSTS:-}
       # Whether to serve the MCP HTTP endpoint at all (empty = unset = on).
       # This stack ships no kozou.config.yaml, so this is how you opt out here:
       # set KOZOU_MCP_HTTP_ENABLED=false in .env to run Admin UI + REST only —

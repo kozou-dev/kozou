@@ -114,6 +114,25 @@ describe('buildAdminUiEnv', () => {
     });
   });
 
+  it('passes the names of server.ui.allowedHosts, and only those', async () => {
+    const config = await makeConfig();
+    const custom: KozouConfig = {
+      ...config,
+      server: {
+        ...config.server,
+        ui: { ...config.server.ui, allowedHosts: ['kozou', 'admin.internal:3333'] },
+      },
+    };
+    const inherited = { KOZOU_UI_ALLOWED_HOSTS: 'stale.example.com' };
+    expect(buildAdminUiEnv(custom, 'http://localhost:3333', inherited).KOZOU_UI_ALLOWED_HOSTS).toBe(
+      'kozou,admin.internal:3333',
+    );
+    // A name from another stack must not widen what this one answers to.
+    expect(
+      buildAdminUiEnv(config, 'http://localhost:3333', inherited).KOZOU_UI_ALLOWED_HOSTS,
+    ).toBeUndefined();
+  });
+
   it('forwards a custom MCP HTTP port to the UI child', async () => {
     const config = await makeConfig();
     const custom: KozouConfig = {

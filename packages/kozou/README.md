@@ -81,6 +81,19 @@ HTTP server on 3334 by default (override via `server.ui` /
 tears them down. This is the command behind the `kozou` service in
 the scaffolded `docker-compose.yml`.
 
+The Admin UI has no login, so it serves its pages and takes its forms
+only under a name it knows: the loopback names, a specific
+`server.ui.host`, and the hostname of `ORIGIN` (or `KOZOU_ORIGIN`;
+`http://localhost:<ui port>` when neither is set). Under any other
+`Host`, or with an `Origin` header that names another host, they get
+`403`. If you open the Admin UI at another address, set `ORIGIN` to
+that URL, which form submissions need anyway. For a further
+name, use `server.ui.allowedHosts` or `KOZOU_UI_ALLOWED_HOSTS`
+(comma-separated, used in place of the list in the file). The check is
+about web pages, whose browser fills in these headers. It is no access
+control: put an authenticating proxy in front before anyone else can
+reach the port.
+
 ### `create-kozou <dir>`
 
 Scaffolds a project directory at `<dir>` from the templates
@@ -119,9 +132,9 @@ uiHints:
   path: ./ui-hints.yaml
 ```
 
-The full schema also accepts `server.ui.{port,host}`,
+The full schema also accepts `server.ui.{port,host,allowedHosts}`,
 `server.mcp.http.{enabled,port,host,advertisedUrl,allowedHosts}`,
-`server.mcp.stdio`, and `cache.ttlMs` overrides; defaults match the
+`server.mcp.stdio`, `api.allowedHosts`, and `cache.ttlMs` overrides; defaults match the
 template that `create-kozou` writes. `server.mcp.http.advertisedUrl` is
 the address MCP clients reach the endpoint at when that is not the port
 it binds — a remapped published port, a tunnel, a devcontainer, a proxy
@@ -196,6 +209,14 @@ request under `SET LOCAL ROLE <role-from-claim>` with the claims published
 to PostgreSQL, so **your own row-level-security policies** decide what each
 request can read and write.
 
+Without `auth`, or with an `anonRole`, the backend answers only requests
+addressed to `127.0.0.1`, `localhost` or `[::1]` and refuses any other `Host`
+or `Origin` name with `403`, before it looks at a token. If something on the
+same machine passes on another name, such as a reverse proxy or a tunnel, add
+that name to `api.allowedHosts` in `kozou.config.yaml`, or to
+`KOZOU_API_ALLOWED_HOSTS` (comma-separated, used in place of the list in the
+file). The bundled Admin UI needs nothing: it calls the backend at `127.0.0.1`.
+
 ```yaml
 auth:
   jwt:
@@ -230,7 +251,7 @@ With no `auth:` block, the section is built instead from
 malformed). A role outside `allowedRoles` gets `403`. A request with
 no token gets `401` unless `anonRole` is set, in which case it runs under
 that role and your RLS policies decide what it sees (a present but invalid
-token is always `401`). The login role of `database.url` must be `GRANT`ed
+token gets `401`, never that role). The login role of `database.url` must be `GRANT`ed
 membership in every allowed role, and in `anonRole` when set.
 
 #### The bundled Admin UI

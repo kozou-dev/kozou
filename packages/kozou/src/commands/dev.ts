@@ -115,6 +115,9 @@ export async function startInhouseApi(config: KozouConfig, port: number): Promis
     auth: config.auth,
     host: API_HOST,
     port,
+    // Names other than the loopback ones that something on this machine passes
+    // on (a reverse proxy, a tunnel). Without them its requests are refused.
+    allowedHosts: config.api.allowedHosts,
     // Advertise the kozou CLI version in the API's `GET /` and OpenAPI
     // `info.version`; without this it falls back to the package default.
     version: PACKAGE_VERSION,

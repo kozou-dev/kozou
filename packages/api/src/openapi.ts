@@ -381,9 +381,12 @@ function resourcePaths(
 
   // Database-mapped error statuses (the request handler's SQLSTATE mapping):
   // privilege / row-level-security denials surface as 403 on every
-  // data-touching operation; constraint conflicts as 409 on writes.
+  // data-touching operation; constraint conflicts as 409 on writes. The server
+  // also answers 403, before any query, to a Host or Origin it does not accept.
   const forbiddenResp = (): JsonObject =>
-    errorResponse('Permission denied (database privilege or row-level security).');
+    errorResponse(
+      'Permission denied (database privilege or row-level security), or a Host or Origin header the server does not accept.',
+    );
   const conflictResp = (): JsonObject =>
     errorResponse('Constraint conflict (unique or foreign-key violation).');
 
@@ -728,7 +731,9 @@ function argSchema(arg: FunctionArgContext): JsonObject {
 function rpcResponses(returns: FunctionReturnContext): JsonObject {
   const base: JsonObject = {
     '400': errorResponse('Validation error (unknown or missing argument).'),
-    '403': errorResponse('Permission denied (no EXECUTE privilege or row-level security).'),
+    '403': errorResponse(
+      'Permission denied (no EXECUTE privilege or row-level security), or a Host or Origin header the server does not accept.',
+    ),
     // A function that violates (or RAISEs with) a unique / foreign-key SQLSTATE
     // maps to 409 via the same classifier as table writes (#98 reuse).
     '409': errorResponse('Constraint conflict (unique or foreign-key violation).'),
