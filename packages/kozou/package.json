@@ -64,6 +64,6 @@
     "@testcontainers/postgresql": "^12.2.1",
     "@types/pg": "^8.23.1",
     "testcontainers": "^12.2.1",
-    "tsx": "^4.23.16"
+    "tsx": "^4.23.17"
   }
 }
