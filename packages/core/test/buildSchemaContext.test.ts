@@ -748,6 +748,23 @@ describe('buildSchemaContext', () => {
     expect(ctx.concepts[0]!.joinSuggestions).toEqual([]);
   });
 
+  it('a concept carries the schema of its view, so views of the same name stay apart', async () => {
+    const view = (schema: string): RawView => ({
+      schema,
+      name: 'vw_same',
+      comment: null,
+      columns: [makeCol('id', 'uuid')],
+      underlyingTables: [],
+      definition: 'SELECT 1',
+    });
+    const raw = makeRaw({ views: [view('billing'), view('sales')] });
+    const ctx = await buildSchemaContext({ raw });
+    expect(ctx.concepts.map((c) => [c.schema, c.name])).toEqual([
+      ['billing', 'vw_same'],
+      ['sales', 'vw_same'],
+    ]);
+  });
+
   it('VIEW concepts surface @example: blocks as exampleQueries', async () => {
     const view: RawView = {
       schema: 'public',

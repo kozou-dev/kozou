@@ -11,6 +11,11 @@ export const listConceptsOutputSchema = z.object({
   concepts: z.array(
     z.object({
       name: z.string(),
+      /** `schema.name`. It is the name alone only when the context does not tell
+       *  the schema: it was built before concepts had one, and no view or several
+       *  views have the name. The tool always returns this field. Optional here so
+       *  that a response from an earlier version still validates. */
+      qualifiedName: z.string().optional(),
       label: z.string(),
       description: z.string().nullable(),
       kind: z.literal('VIEW'),
@@ -18,9 +23,9 @@ export const listConceptsOutputSchema = z.object({
   ),
 });
 
-/** The output for `detail: 'names'`. */
+/** The output for `detail: 'names'`. `qualifiedName` is as in the full output. */
 export const listConceptsNamesOutputSchema = z.object({
-  concepts: z.array(z.object({ name: z.string() })),
+  concepts: z.array(z.object({ name: z.string(), qualifiedName: z.string().optional() })),
 });
 
 export type ListConceptsInput = z.infer<typeof listConceptsInputSchema>;

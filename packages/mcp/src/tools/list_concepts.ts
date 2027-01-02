@@ -5,6 +5,7 @@ import {
   type ListConceptsNamesOutput,
   type ListConceptsOutput,
 } from '../schemas/list_concepts.js';
+import { conceptQualifiedName } from './conceptName.js';
 import { parseDetail } from './detail.js';
 
 // Raw arguments are typed as returning the full list, as they always were. Only
@@ -25,11 +26,17 @@ export function listConcepts(
   listConceptsInputSchema.parse(rest);
   const detail = parseDetail('list_concepts', requested);
   if (detail === 'names') {
-    return { concepts: ctx.concepts.map((c) => ({ name: c.name })) };
+    return {
+      concepts: ctx.concepts.map((c) => ({
+        name: c.name,
+        qualifiedName: conceptQualifiedName(c, ctx),
+      })),
+    };
   }
   return {
     concepts: ctx.concepts.map((c) => ({
       name: c.name,
+      qualifiedName: conceptQualifiedName(c, ctx),
       label: c.label,
       description: c.description,
       kind: c.kind,

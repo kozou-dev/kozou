@@ -10,6 +10,7 @@ import {
   describeViewOutputSchema,
   listConceptsInputSchema,
   listConceptsOutputSchema,
+  listConceptsNamesOutputSchema,
   getConceptContextInputSchema,
   getConceptContextOutputSchema,
   describeFunctionsInputSchema,
@@ -232,6 +233,7 @@ describe('list_concepts schemas', () => {
         concepts: [
           {
             name: 'vw_x',
+            qualifiedName: 'public.vw_x',
             label: 'X',
             description: null,
             kind: 'VIEW',
@@ -240,10 +242,24 @@ describe('list_concepts schemas', () => {
       }),
     ).not.toThrow();
   });
+  it('output: keeps qualifiedName, in both forms', () => {
+    const name = { name: 'vw_x', qualifiedName: 'public.vw_x' };
+    const full = { concepts: [{ ...name, label: 'X', description: null, kind: 'VIEW' }] };
+    expect(listConceptsOutputSchema.parse(full)).toEqual(full);
+    expect(listConceptsNamesOutputSchema.parse({ concepts: [name] })).toEqual({ concepts: [name] });
+  });
+  it('output: a response from before qualifiedName still validates, in both forms', () => {
+    const full = { concepts: [{ name: 'vw_x', label: 'X', description: null, kind: 'VIEW' }] };
+    expect(listConceptsOutputSchema.parse(full)).toEqual(full);
+    const names = { concepts: [{ name: 'vw_x' }] };
+    expect(listConceptsNamesOutputSchema.parse(names)).toEqual(names);
+  });
   it('output: throws when kind is not VIEW', () => {
     expect(() =>
       listConceptsOutputSchema.parse({
-        concepts: [{ name: 'x', label: 'X', description: null, kind: 'FUNCTION' }],
+        concepts: [
+          { name: 'x', qualifiedName: 'public.x', label: 'X', description: null, kind: 'FUNCTION' },
+        ],
       }),
     ).toThrow();
   });
@@ -264,7 +280,7 @@ describe('get_concept_context schemas', () => {
         description: 'desc',
         aiNotes: ['n1', 'n2'],
         policies: ['internal use only'],
-        preferredQuerySource: 'FROM vw_x',
+        preferredQuerySource: 'FROM public.vw_x',
         joinSuggestions: [
           { table: 'public.a', on: 'vw_x.a_id = a.id', purpose: 'p' },
         ],
@@ -281,7 +297,7 @@ describe('get_concept_context schemas', () => {
         description: null,
         aiNotes: [],
         policies: [],
-        preferredQuerySource: 'FROM x',
+        preferredQuerySource: 'FROM public.x',
         joinSuggestions: [],
         relatedTables: [],
         exampleQueries: [],

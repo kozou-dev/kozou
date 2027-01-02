@@ -85,7 +85,7 @@ const TOOL_DEFINITIONS = [
       'schema is distinguishable from an in-scope empty one. Every view is also a ' +
       'concept: when `sourceSchemas` has one schema, list_concepts returns these ' +
       'same views, so one of the two calls is enough. When it has several, this ' +
-      'tool lists one of them per call, with schema-qualified names.',
+      'tool lists the views of one of them per call.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -116,8 +116,8 @@ const TOOL_DEFINITIONS = [
       'introspected schema, each with its whole description; list_views lists the ' +
       'views of one schema, each with its purpose, the first paragraph of that ' +
       'description. When only one schema is introspected, one of the two calls is ' +
-      'enough. A concept name does not say which schema it is from; when several ' +
-      'are introspected, list_views tells views of the same name apart.',
+      'enough. `qualifiedName` says which schema a concept is from: when two ' +
+      'schemas have a view of the same name, pass it to get_concept_context.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -125,8 +125,8 @@ const TOOL_DEFINITIONS = [
           type: 'string',
           enum: ['full', 'names'],
           description:
-            '"names" returns only each concept’s name; "full" (default) adds its label, ' +
-            'description, and kind',
+            '"names" returns only each concept’s name and qualifiedName; "full" ' +
+            '(default) adds its label, description, and kind',
         },
       },
     },
@@ -140,7 +140,14 @@ const TOOL_DEFINITIONS = [
       'read these objects.',
     inputSchema: {
       type: 'object',
-      properties: { name: { type: 'string', description: 'Matches the VIEW name' } },
+      properties: {
+        name: {
+          type: 'string',
+          description:
+            'The VIEW name, or its schema-qualified name, e.g. public.vw_active_users. ' +
+            'A name that views in several schemas have must be schema-qualified',
+        },
+      },
       required: ['name'],
     },
   },

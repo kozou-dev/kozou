@@ -1,21 +1,24 @@
 import type { SchemaContext } from '@kozou/core';
-import { McpToolError } from '../errors.js';
 import {
   getConceptContextInputSchema,
   type GetConceptContextInput,
   type GetConceptContextOutput,
 } from '../schemas/get_concept_context.js';
+import { conceptSchema, findConcept } from './conceptName.js';
+import { sqlIdent } from './sqlIdent.js';
 
 export function getConceptContext(
   input: GetConceptContextInput,
   ctx: SchemaContext,
 ): GetConceptContextOutput {
   const parsed = getConceptContextInputSchema.parse(input);
-  const concept = ctx.concepts.find((c) => c.name === parsed.name);
-  if (!concept) {
-    throw new McpToolError(`Concept not found: ${parsed.name}`);
-  }
-  const view = ctx.views.find((v) => v.name === concept.name);
+  const concept = findConcept(parsed.name, ctx);
+  const schema = conceptSchema(concept, ctx);
+  const view = ctx.views.find((v) => v.schema === schema && v.name === concept.name);
+  // The names are written as SQL, so that the source can be pasted into a query
+  // whatever the `search_path` of the agent's own connection. The schema is left
+  // out only when the context does not tell it.
+  const source = [schema, concept.name].filter((part) => part !== undefined).map(sqlIdent);
   const relatedTables = view ? view.underlyingTables.map((t) => `${t.schema}.${t.name}`) : [];
   return {
     name: concept.name,
@@ -23,7 +26,7 @@ export function getConceptContext(
     description: concept.description,
     aiNotes: concept.aiNotes,
     policies: concept.policies ?? [],
-    preferredQuerySource: `FROM ${concept.name}`,
+    preferredQuerySource: `FROM ${source.join('.')}`,
     joinSuggestions: concept.joinSuggestions.map((j) => ({
       table: j.table,
       on: j.on,

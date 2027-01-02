@@ -441,6 +441,7 @@ function buildConcept(
   const parsed = parseCommentTags(view.comment);
   return {
     name: view.name,
+    schema: view.schema,
     label: view.name,
     description: parsed.body !== '' ? parsed.body : null,
     kind: 'VIEW',

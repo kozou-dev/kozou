@@ -206,6 +206,40 @@ describe('emitMarkdown', () => {
     expect(md).toContain('SELECT id, display_name FROM authors WHERE deleted_at IS NULL');
   });
 
+  it('gives each of two views with the same name its own example query', async () => {
+    const view = makeRaw().views[0]!;
+    const raw = {
+      ...makeRaw(),
+      schemas: ['billing', 'sales'],
+      views: [
+        { ...view, schema: 'billing', comment: 'Owes.\n@example: Who owes\n  SELECT 1;' },
+        { ...view, schema: 'sales', comment: 'Buys.\n@example: Who buys\n  SELECT 2;' },
+      ],
+    };
+    const ctx = await buildSchemaContext({ raw });
+    const sections = (md: string) => md.split('## Views')[1]!.split('<a id="view-').slice(1);
+    const [billing, sales] = sections(emitMarkdown(ctx));
+    expect(billing).toContain('(`billing.vw_active`)');
+    expect(billing).toContain('**Example query — Who owes**\n\n```sql\nSELECT 1;\n```');
+    expect(billing).not.toContain('Who buys');
+    expect(sales).toContain('(`sales.vw_active`)');
+    expect(sales).toContain('**Example query — Who buys**\n\n```sql\nSELECT 2;\n```');
+    expect(sales).not.toContain('Who owes');
+
+    // A context built before concepts carried a schema does not tell which view
+    // the examples are for, so neither section claims them.
+    for (const c of ctx.concepts) delete c.schema;
+    expect(emitMarkdown(ctx)).not.toContain('Example query');
+  });
+
+  it('keeps the example query of a concept that carries no schema, when its name tells the view', async () => {
+    const ctx = await buildSchemaContext({ raw: makeRaw() });
+    const md = emitMarkdown(ctx);
+    for (const c of ctx.concepts) delete c.schema;
+    expect(emitMarkdown(ctx)).toBe(md);
+    expect(md).toContain('**Example query — All active authors**');
+  });
+
   it('renders enum members', async () => {
     const md = emitMarkdown(await buildSchemaContext({ raw: makeRaw() }));
     expect(md).toContain('<a id="enum-public-mood"></a>');

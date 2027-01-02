@@ -2,8 +2,8 @@ import { z } from 'zod';
 import { McpToolError } from '../errors.js';
 
 /** How much the list tools return per object. `full` (the default) is every
- *  field; `names` is only the name, which keeps the first look at a large schema
- *  small. */
+ *  field; `names` is only what names the object (`qualifiedName`, and `name` too
+ *  for a concept), which keeps the first look at a large schema small. */
 export type ListDetail = 'full' | 'names';
 
 const detailSchema = z.enum(['full', 'names']).default('full');
