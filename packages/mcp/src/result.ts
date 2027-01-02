@@ -13,7 +13,8 @@ export function successResult(payload: unknown): McpToolResult {
 
 /** An error tool result: a safe, human-readable message. Never carries raw
  *  database text (that goes to stderr) — only a generic, identifier-free
- *  category, mirroring the REST layer's no-leak error contract. */
+ *  category, mirroring the REST layer's no-leak error contract, or the message
+ *  of an `McpToolError`, which may name objects that the list tools return. */
 export function errorResult(message: string): McpToolResult {
   return { isError: true, content: [{ type: 'text', text: message }] };
 }

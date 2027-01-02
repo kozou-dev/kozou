@@ -18,10 +18,10 @@ import {
 // and `describe_*` (one named object): "which objects relate to X?".
 //
 // Concepts are deliberately not a hit kind in this first cut. In v0.1 every
-// concept is a view (1:1), so a view hit already surfaces the same object and
-// name, and `get_concept_context` keys off that same name — a separate concept
-// hit would only duplicate the discovery signal. Concept-exclusive text
-// (example queries, join meanings) is a natural follow-up.
+// concept is a view (1:1), so a view hit already surfaces the same object, and
+// `get_concept_context` takes the hit's `ref` (`schema.name`) as its `name` — a
+// separate concept hit would only duplicate the discovery signal.
+// Concept-exclusive text (example queries, join meanings) is a natural follow-up.
 
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;

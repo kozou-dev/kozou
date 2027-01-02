@@ -299,6 +299,11 @@ export type FunctionContext = {
 export type ConceptContext = {
   /** Matches ViewContext.name */
   name: string;
+  /** Matches ViewContext.schema. Views in two schemas can have the same name, so
+   *  the name alone does not tell which view the concept is. Optional for
+   *  back-compat: `buildSchemaContext` always sets it, but a context built before
+   *  this field existed omits it. */
+  schema?: string;
   label: string;
   description: string | null;
   /** Hard-coded "VIEW" in v0.1, with room to grow (e.g. "FUNCTION") */

@@ -18,6 +18,7 @@ import {
   McpToolError,
   describeTableOutputSchema,
 } from '../src/index.js';
+import { sqlIdent } from '../src/tools/sqlIdent.js';
 
 describe('MCP tools (generic English fixture)', () => {
   let db: DatabaseHandle;
@@ -174,15 +175,35 @@ describe('MCP tools (generic English fixture)', () => {
     const r = listConcepts({}, ctx);
     expect(r.concepts).toHaveLength(1);
     expect(r.concepts.every((c) => c.kind === 'VIEW')).toBe(true);
+    expect(r.concepts[0]!.qualifiedName).toBe(`${db.schema}.vw_inventory_for_sale`);
   });
 
   it('get_concept_context: vw_inventory_for_sale aiNotes / preferredQuerySource / relatedTables', async () => {
     const ctx = await cache.get();
     const r = getConceptContext({ name: 'vw_inventory_for_sale' }, ctx);
     expect(r.name).toBe('vw_inventory_for_sale');
-    expect(r.preferredQuerySource).toBe('FROM vw_inventory_for_sale');
+    expect(r.preferredQuerySource).toBe(`FROM ${db.schema}.vw_inventory_for_sale`);
     expect(r.aiNotes.length).toBeGreaterThan(0);
     expect(r.relatedTables.length).toBe(4);
+  });
+
+  it('get_concept_context: preferredQuerySource runs on a connection with the default search_path', async () => {
+    const r = getConceptContext({ name: 'vw_inventory_for_sale' }, await cache.get());
+    const client = new pkg.Client({ connectionString: db.connectionString });
+    await client.connect();
+    try {
+      await expect(client.query(`SELECT * ${r.preferredQuerySource}`)).resolves.toBeDefined();
+      // Every word that this server's `quote_ident` quotes must be quoted here
+      // too. The reverse can differ: a later PostgreSQL has more keywords.
+      const { rows } = await client.query<{ word: string; quoted: string }>(
+        'SELECT word, quote_ident(word) AS quoted FROM pg_get_keywords()',
+      );
+      const needed = rows.filter((k) => k.quoted !== k.word);
+      expect(needed.length).toBeGreaterThan(100);
+      for (const k of needed) expect(sqlIdent(k.word)).toBe(k.quoted);
+    } finally {
+      await client.end();
+    }
   });
 
   it('get_concept_context: exampleQueries surfaces the @example: block on the VIEW comment', async () => {

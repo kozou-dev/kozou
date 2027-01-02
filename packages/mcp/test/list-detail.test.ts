@@ -1,6 +1,6 @@
 // `detail: "names"` on list_tables / list_views / list_concepts: the names alone,
 // for a first look at a large schema. Leaving `detail` out, or passing "full",
-// returns what these tools always returned. Driven off an in-memory
+// returns every field. Driven off an in-memory
 // SchemaContext and, for the wire format, a real Client over an in-memory
 // transport; no database needed.
 
@@ -107,11 +107,18 @@ const FULL_CONCEPTS = {
   concepts: [
     {
       name: 'vw_active_customers',
+      qualifiedName: 'public.vw_active_customers',
       label: 'vw_active_customers',
       description: 'Customers with a recent order.\n\nExcludes test accounts.',
       kind: 'VIEW',
     },
-    { name: 'vw_daily_sales', label: 'vw_daily_sales', description: null, kind: 'VIEW' },
+    {
+      name: 'vw_daily_sales',
+      qualifiedName: 'reporting.vw_daily_sales',
+      label: 'vw_daily_sales',
+      description: null,
+      kind: 'VIEW',
+    },
   ],
 };
 
@@ -121,7 +128,7 @@ beforeAll(async () => {
 });
 
 describe('the list tools without `detail`, or with "full"', () => {
-  it('return every field, as before', () => {
+  it('return every field', () => {
     for (const detail of [undefined, 'full'] as const) {
       expect(listTables({ detail }, ctx)).toEqual(FULL_TABLES);
       expect(listViews({ detail }, ctx)).toEqual(FULL_VIEWS);
@@ -209,7 +216,12 @@ describe('the list tools with detail: "names"', () => {
 
   it('list_concepts returns only the names, over every introspected schema', () => {
     const r = listConcepts({ detail: 'names' }, ctx);
-    expect(r).toEqual({ concepts: [{ name: 'vw_active_customers' }, { name: 'vw_daily_sales' }] });
+    expect(r).toEqual({
+      concepts: [
+        { name: 'vw_active_customers', qualifiedName: 'public.vw_active_customers' },
+        { name: 'vw_daily_sales', qualifiedName: 'reporting.vw_daily_sales' },
+      ],
+    });
     expect(listConceptsNamesOutputSchema.parse(r)).toEqual(r);
   });
 
