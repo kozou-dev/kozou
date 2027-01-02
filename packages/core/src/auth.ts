@@ -215,7 +215,7 @@ export function createAuthenticator(
   // JWKS resolves the key by `kid` (fetched + cached); a secret / static public
   // key is imported once and wrapped so the verify call is uniform.
   const getKey: Promise<JWTVerifyGetKey> = hasJwksUri
-    ? Promise.resolve(createRemoteJWKSet(new URL(jwt.jwksUri as string)))
+    ? Promise.resolve(remoteKeySet(jwt.jwksUri as string, errorContext))
     : (hasSecret
         ? Promise.resolve(new TextEncoder().encode(jwt.secret))
         : importPublicKey(jwt.publicKey as string, algorithms[0] ?? 'RS256', errorContext)
@@ -306,6 +306,36 @@ function extractBearer(header: string | undefined): string | undefined {
   if (trimmed.slice(0, space).toLowerCase() !== 'bearer') return undefined;
   const token = trimmed.slice(space + 1).trim();
   return token.length > 0 ? token : undefined;
+}
+
+/** The getKey function for a remote JWKS. A URL that cannot be read throws here,
+ *  so at startup. One with a user name or a password is refused only when a
+ *  token has to be verified: a server with an `anonRole` still answers the
+ *  requests that carry none. Neither error repeats any part of the URL. */
+function remoteKeySet(jwksUri: string, errorContext: string): JWTVerifyGetKey {
+  let url: URL;
+  try {
+    url = new URL(jwksUri);
+  } catch {
+    // The parser's error is not passed on. It names no setting, and it carries
+    // the value as `input`.
+    throw new Error(
+      `${errorContext}: jwt.jwksUri cannot be read as a URL. Give the whole address of the ` +
+        'key set, e.g. https://idp.example.com/.well-known/jwks.json.',
+    );
+  }
+  if (url.username !== '' || url.password !== '') {
+    // The condition on which fetch refuses a URL, with a message that quotes
+    // all of it, each time a token needs the key set.
+    return async () => {
+      throw new Error(
+        `${errorContext}: jwt.jwksUri has a user name or a password in it (the part before ` +
+          '"@"), and a key set cannot be fetched from such a URL. Give the address without ' +
+          'them, e.g. https://idp.example.com/.well-known/jwks.json.',
+      );
+    };
+  }
+  return createRemoteJWKSet(url);
 }
 
 // Not `async`: a value that cannot be a key has to make createAuthenticator

@@ -59,6 +59,18 @@ async function expectError(
   }
 }
 
+/** An error that says something about a setting, and holds nothing of its value.
+ *  The own properties are compared as a whole, because a `cause` or an `input`
+ *  could hold the value too deep for a search of the printed error. */
+function expectNothingOf(parts: string[], thrown: unknown): void {
+  expect(thrown).toBeInstanceOf(Error);
+  expect(Reflect.ownKeys(thrown as Error).sort()).toEqual(['message', 'stack']);
+  for (const part of parts) {
+    expect((thrown as Error).message).not.toContain(part);
+    expect((thrown as Error).stack).not.toContain(part);
+  }
+}
+
 describe('createAuthenticator — config validation', () => {
   it('throws when both secret and publicKey are set', () => {
     expect(() => createAuthenticator({ jwt: { secret: 's', publicKey: 'p' } })).toThrow(
@@ -95,6 +107,25 @@ describe('createAuthenticator — config validation', () => {
         'JWK, e.g. {"kty":"RSA","n":"...","e":"AQAB"}.',
     );
     expect(inspect(thrown, { showHidden: true })).not.toContain('s3cr3t');
+  });
+  it.each([
+    ['no scheme', 'idp.example/s3cr3t'],
+    ['a port that is not a number', 'https://idp.example:s3cr3t/jwks'],
+    ['no host', `https://${['user', 's3cr3t'].join(':')}@`],
+  ])('throws for a jwksUri that is not a URL, without quoting it: %s', (_label, jwksUri) => {
+    for (const extra of [{}, { anonRole: 'web_anon' }]) {
+      let thrown: unknown;
+      try {
+        createAuthenticator({ jwt: { jwksUri }, ...extra }, '@kozou/mcp auth');
+      } catch (err) {
+        thrown = err;
+      }
+      expectNothingOf(['s3cr3t'], thrown);
+      expect((thrown as Error).message).toBe(
+        '@kozou/mcp auth: jwt.jwksUri cannot be read as a URL. Give the whole address of the ' +
+          'key set, e.g. https://idp.example.com/.well-known/jwks.json.',
+      );
+    }
   });
   it('accepts jwksUri as the sole key source', () => {
     expect(() =>
@@ -208,16 +239,18 @@ describe('authenticate — remote JWKS', () => {
   // end to end without an external network.
   async function withJwksServer(
     jwks: unknown,
-    run: (jwksUri: string) => Promise<void>,
+    run: (jwksUri: string, requested: string[]) => Promise<void>,
   ): Promise<void> {
-    const server = createServer((_req, res) => {
+    const requested: string[] = [];
+    const server = createServer((req, res) => {
+      requested.push(req.url ?? '');
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify(jwks));
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const { port } = server.address() as AddressInfo;
     try {
-      await run(`http://127.0.0.1:${port}/.well-known/jwks.json`);
+      await run(`http://127.0.0.1:${port}/.well-known/jwks.json`, requested);
     } finally {
       await new Promise<void>((resolve, reject) =>
         server.close((err) => (err ? reject(err) : resolve())),
@@ -259,6 +292,78 @@ describe('authenticate — remote JWKS', () => {
         .setExpirationTime('5m')
         .sign(other.privateKey);
       await expectError(() => a.authenticate(`Bearer ${token}`), 'unauthorized');
+    });
+  });
+
+  // fetch refuses such a URL before it connects, with a message that quotes it.
+  describe.each([
+    ['a user name and a password', 'http', ['us3r', 's3cr3t'].join(':')],
+    ['a user name and a password, over https', 'https', ['us3r', 's3cr3t'].join(':')],
+    ['a user name alone', 'http', 's3cr3t'],
+    ['a password alone', 'http', ['', 's3cr3t'].join(':')],
+  ])('a jwksUri with %s', (_label, scheme, userinfo) => {
+    async function withUserinfo(
+      run: (jwksUri: string, token: string) => Promise<void>,
+    ): Promise<void> {
+      const { jwk, privateKey } = await rsJwk();
+      const token = await new SignJWT({ role: 'app_reader' })
+        .setProtectedHeader({ alg: 'RS256', kid: 'test-key' })
+        .setIssuedAt()
+        .setExpirationTime('5m')
+        .sign(privateKey);
+      await withJwksServer({ keys: [jwk] }, (plain) =>
+        run(plain.replace('http://', `${scheme}://${userinfo}@`), token),
+      );
+    }
+
+    it('fails to verify a token with an error that repeats no part of the URL', async () => {
+      await withUserinfo(async (jwksUri, token) => {
+        const { hostname } = new URL(jwksUri);
+        for (const extra of [{}, { anonRole: 'web_anon' }]) {
+          const a = createAuthenticator({ jwt: { jwksUri }, ...extra }, '@kozou/api auth');
+          // Each time, not only the first.
+          for (let i = 0; i < 2; i++) {
+            const thrown: unknown = await a.authenticate(`Bearer ${token}`).catch((err) => err);
+            // A fault in the settings, so a 500 and not a 401.
+            expect(thrown).not.toBeInstanceOf(KozouAuthError);
+            expectNothingOf(['us3r', 's3cr3t', hostname], thrown);
+            expect((thrown as Error).message).toBe(
+              '@kozou/api auth: jwt.jwksUri has a user name or a password in it (the part ' +
+                'before "@"), and a key set cannot be fetched from such a URL. Give the address ' +
+                'without them, e.g. https://idp.example.com/.well-known/jwks.json.',
+            );
+          }
+        }
+      });
+    });
+
+    it('still starts, and still answers what needs no key', async () => {
+      await withUserinfo(async (jwksUri) => {
+        const a = createAuthenticator({ jwt: { jwksUri }, anonRole: 'web_anon' });
+        expect(await a.authenticate(undefined)).toEqual({ role: 'web_anon', claims: {} });
+        await expectError(() => a.authenticate('Bearer not-a-jwt'), 'unauthorized');
+        const closed = createAuthenticator({ jwt: { jwksUri } });
+        await expectError(() => closed.authenticate(undefined), 'unauthorized');
+      });
+    });
+  });
+
+  it.each([
+    ['an empty user name', (uri: string) => uri.replace('http://', 'http://@')],
+    ['"@" and ":" after the host', (uri: string) => `${uri}/a:b@c?d=e:f@g`],
+  ])('still fetches from a URL with %s', async (_label, change) => {
+    const { jwk, privateKey } = await rsJwk();
+    await withJwksServer({ keys: [jwk] }, async (plain, requested) => {
+      const jwksUri = change(plain);
+      const a = createAuthenticator({ jwt: { jwksUri } });
+      const token = await new SignJWT({ role: 'app_reader' })
+        .setProtectedHeader({ alg: 'RS256', kid: 'test-key' })
+        .setIssuedAt()
+        .setExpirationTime('5m')
+        .sign(privateKey);
+      expect((await a.authenticate(`Bearer ${token}`)).role).toBe('app_reader');
+      const { pathname, search } = new URL(jwksUri);
+      expect(requested).toEqual([pathname + search]);
     });
   });
 });
